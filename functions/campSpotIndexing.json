@@ -2,6 +2,9 @@
   "enabled": false,
   "sources": ["curated"],
   "excludeKeywords": [],
-  "includeIds": [],
+  "includeIds": [
+    "g1vAXSt5e0pQ8UYSBaZu",
+    "L61F6BGdM4JkaehpJqmM"
+  ],
   "excludeIds": []
 }

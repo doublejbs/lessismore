@@ -29,9 +29,18 @@ import {
 
 const WEB = "https://lessismore-7e070.web.app";
 
-const DEFAULT_CONFIG = JSON.parse(
+const FILE_CONFIG = JSON.parse(
     readFileSync(new URL("./campSpotIndexing.json", import.meta.url), "utf8"),
 );
+
+// 스펙 §2의 출발 기본값(색인 0건). 판정 테스트는 이 값을 기준으로 한다.
+const DEFAULT_CONFIG = {
+  enabled: false,
+  sources: ["curated"],
+  excludeKeywords: [],
+  includeIds: [],
+  excludeIds: [],
+};
 
 const ENABLED_CONFIG = {
   enabled: true,
@@ -82,13 +91,10 @@ const TEMPLATE = `<!doctype html>
 
 // --- 색인 판정(§2) ---
 
-test("기본 설정 파일은 스펙 §2 기본값이다", () => {
-  assert.deepEqual(DEFAULT_CONFIG, {
-    enabled: false,
-    sources: ["curated"],
-    excludeKeywords: [],
-    includeIds: [],
-    excludeIds: [],
+test("설정 파일은 스펙 §2 결정 기록과 같다(손으로 고른 2곳만 색인)", () => {
+  assert.deepEqual(FILE_CONFIG, {
+    ...DEFAULT_CONFIG,
+    includeIds: ["g1vAXSt5e0pQ8UYSBaZu", "L61F6BGdM4JkaehpJqmM"],
   });
 });
 
