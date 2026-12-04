@@ -91,14 +91,20 @@ const TEMPLATE = `<!doctype html>
 
 // --- 색인 판정(§2) ---
 
-test("설정 파일은 스펙 §2 결정 기록과 같다(손으로 고른 3곳만 색인)", () => {
-  assert.deepEqual(FILE_CONFIG, {
-    ...DEFAULT_CONFIG,
-    includeIds: [
-      "g1vAXSt5e0pQ8UYSBaZu",
-      "L61F6BGdM4JkaehpJqmM",
-      "eCwfMtOW0Had75GJRQUt",
-    ],
+test("설정 파일은 스펙 §2 결정 기록과 같다(손으로 고른 53곳만 색인)", () => {
+  const {includeIds, ...rest} = FILE_CONFIG;
+  const {includeIds: _defaultIds, ...defaultRest} = DEFAULT_CONFIG;
+
+  assert.deepEqual(rest, defaultRest);
+  assert.deepEqual(_defaultIds, []);
+  assert.equal(includeIds.length, 53);
+  assert.equal(new Set(includeIds).size, 53);
+  [
+    "g1vAXSt5e0pQ8UYSBaZu",
+    "L61F6BGdM4JkaehpJqmM",
+    "eCwfMtOW0Had75GJRQUt",
+  ].forEach((id) => {
+    assert.ok(includeIds.includes(id));
   });
 });
 

@@ -43,7 +43,7 @@
   "enabled": false,
   "sources": ["curated"],
   "excludeKeywords": [],
-  "includeIds": ["g1vAXSt5e0pQ8UYSBaZu", "L61F6BGdM4JkaehpJqmM", "eCwfMtOW0Had75GJRQUt"],
+  "includeIds": ["g1vAXSt5e0pQ8UYSBaZu", "…"],  // 53개 — 아래 결정 기록
   "excludeIds": []
 }
 ```
@@ -61,6 +61,7 @@
 - 설정을 바꾸려면 파일을 고쳐 함수를 다시 배포한다. 출발 기본값은 **색인 0건**(`includeIds` 빈 배열)이다.
 - **결정 기록 (2026-12-04, 사용자)**: `굴업도 개머리언덕`(`g1vAXSt5e0pQ8UYSBaZu`, 인천·노지)과 `비양도`(`L61F6BGdM4JkaehpJqmM`, 제주·노지)를 `includeIds`로 색인한다. 둘 다 주의사항에 각각 `사유지`·`통제`가 있어 키워드 제외 대상이지만 손으로 넣기로 했다. 나머지 curated 공개 범위(`enabled`)는 미정이라 `false`를 유지한다.
   - 같은 날 `선자령`(`eCwfMtOW0Had75GJRQUt`)을 `includeIds`에 추가했다(사용자 결정).
+  - 같은 날 큐레이션 **50곳을 추가**해 `includeIds`는 53곳이 됐다(사용자 결정, 전부 노지). 선정: 키워드 필터를 통과한 curated 84곳을 하나씩 웹 검색해 금지·제한 정보가 나온 30곳을 뺐다 — 국립공원 대피소 10곳, 국립공원 구역 8곳(사량도·소매물도·그림산·거문도·청산도·관매도·운여해변·파도리해변), 금지 명시 6곳(가평 용추계곡·덕풍계곡·빙계계곡·수주팔봉·물한계곡·선자령 — 선자령은 사용자 결정으로 예외 포함), 약한 제한 정보 6곳(삼포해변·아야진해변·하조대해변·연하계곡·적대봉·압록유원지). 보호구역 안일 가능성이 있는 4곳(동강 어라연·여차몽돌해변·증도·보길도)은 보류해 넣지 않았다. 색인 대상은 `includeIds`에 적은 곳뿐이다(`enabled: false`, `excludeKeywords: []` 유지).
 - 색인 대상이 아닌 박지도 상세 페이지는 그대로 열린다(공유 링크·미리보기는 동작해야 한다). 다만 `robots`가 `noindex, follow`이고 사이트맵·목록·관련 링크에 나오지 않는다.
 
 ## 3. 박지 상세 `/camp-share/{id}`
@@ -151,7 +152,7 @@
 
 ## 10. 사용자 결정 사항 (배포 전)
 
-- 어떤 박지를 색인할지(`campSpotIndexing.json`) — curated 전체 / 키워드 제외 / 손으로 고른 목록. 현재는 손으로 고른 3곳(§2 결정 기록)만 색인한다.
+- 어떤 박지를 색인할지(`campSpotIndexing.json`) — curated 전체 / 키워드 제외 / 손으로 고른 목록. 현재는 손으로 고른 53곳(§2 결정 기록)만 색인한다.
 - gocamping 사진 크레딧 문구와 공공누리 유형 확인.
 - canonical 도메인 — 지금은 `lessismore-7e070.web.app`(앱 공유 링크와 같은 값). 커스텀 도메인으로 옮기면 함수·`robots.txt`·`index.html`을 함께 바꾼다.
 - 운영 배포(`firebase deploy --only functions:campSpotPages,hosting`)와 서치 콘솔·네이버 서치어드바이저 사이트맵 제출.
