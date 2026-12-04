@@ -1,0 +1,7 @@
+{
+  "enabled": false,
+  "sources": ["curated"],
+  "excludeKeywords": [],
+  "includeIds": [],
+  "excludeIds": []
+}

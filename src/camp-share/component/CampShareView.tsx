@@ -1,8 +1,11 @@
-import { FC, useCallback } from 'react';
+import { FC, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { observer } from 'mobx-react-lite';
 import CampShare from '../model/CampShare';
-import { openAppScheme } from '../../utils/AppSchemeLink';
-import StoreCampaignType from '../../utils/StoreCampaignType';
+import CampShareCtaView from './CampShareCtaView';
+
+const SERVER_CTA_ELEMENT_ID = 'camp-spot-cta';
+const PHOTO_CREDIT = '사진: 한국관광공사 고캠핑';
 
 interface Props {
   campShare: CampShare;
@@ -11,10 +14,13 @@ interface Props {
 // 박지 공유 랜딩(CS-7). 박지 정보를 보여주고 '앱에서 보기'로 딥링크한다.
 // 앱 미설치 시 스토어로 폴백(Universal Link 미사용 — 웹 랜딩을 먼저 보여주는 의도).
 // 스킴 이동·스토어 폴백은 `src/utils/AppSchemeLink.ts`가 담당한다.
+// 서버 본문(campSpotPages)이 있으면 그 CTA 자리(#camp-spot-cta)에 버튼만 포털로 그린다.
 const CampShareView: FC<Props> = ({ campShare }) => {
-  const openApp = useCallback(() => {
-    openAppScheme(`lessismoreapp://camp-site/${campShare.getId()}`, StoreCampaignType.CampShare);
-  }, [campShare]);
+  const [serverCtaElement] = useState(() => document.getElementById(SERVER_CTA_ELEMENT_ID));
+
+  if (serverCtaElement) {
+    return createPortal(<CampShareCtaView campSpotId={campShare.getId()} />, serverCtaElement);
+  }
 
   if (!campShare.isInitialized()) {
     return (
@@ -44,7 +50,10 @@ const CampShareView: FC<Props> = ({ campShare }) => {
     <div style={styles.page}>
       <div style={styles.card}>
         {imageUrl ? (
-          <img src={imageUrl} alt={campShare.getName()} style={styles.image} />
+          <>
+            <img src={imageUrl} alt={campShare.getName()} style={styles.image} />
+            <p style={styles.credit}>{PHOTO_CREDIT}</p>
+          </>
         ) : (
           <div style={styles.imagePlaceholder} />
         )}
@@ -75,10 +84,7 @@ const CampShareView: FC<Props> = ({ campShare }) => {
 
           {description && <p style={styles.description}>{description}</p>}
 
-          <button type='button' style={styles.cta} onClick={openApp}>
-            앱에서 보기
-          </button>
-          <p style={styles.ctaHint}>useless 앱이 없으면 앱스토어로 이동해요</p>
+          <CampShareCtaView campSpotId={campShare.getId()} />
         </div>
       </div>
     </div>
@@ -108,6 +114,11 @@ const styles: Record<string, React.CSSProperties> = {
     objectFit: 'cover',
     display: 'block',
     backgroundColor: '#F1F1F1',
+  },
+  credit: {
+    fontSize: 11,
+    color: '#999999',
+    margin: '6px 20px 0',
   },
   imagePlaceholder: {
     width: '100%',
@@ -173,24 +184,6 @@ const styles: Record<string, React.CSSProperties> = {
     lineHeight: 1.6,
     color: '#000000',
     marginTop: 14,
-  },
-  cta: {
-    width: '100%',
-    marginTop: 24,
-    padding: '16px 0',
-    border: 'none',
-    borderRadius: 12,
-    backgroundColor: '#000000',
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: 600,
-    cursor: 'pointer',
-  },
-  ctaHint: {
-    fontSize: 12,
-    color: '#767676',
-    textAlign: 'center',
-    marginTop: 8,
   },
   center: {
     minHeight: '100vh',

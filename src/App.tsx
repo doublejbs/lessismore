@@ -10,6 +10,7 @@ import AppInstallView from './app-install/AppInstallView';
 import AppIntroView from './app-intro/AppIntroView';
 import BagShareWrapper from './bag-share/component/BagShareWrapper.tsx';
 import CampShareWrapper from './camp-share/component/CampShareWrapper.tsx';
+import CampSpotListRouteView from './camp-spots/component/CampSpotListRouteView.tsx';
 import GearShareWrapper from './gear-share/component/GearShareWrapper.tsx';
 import GroupInviteWrapper from './group-invite/component/GroupInviteWrapper.tsx';
 import CelebrateView from './celebrate/CelebrateView';
@@ -35,6 +36,9 @@ const ROUTES = [
     path: '/camp-share/:id',
     element: <CampShareWrapper />,
   },
+  // 박지 목록(CampSpotSeoSpec §4). 본문은 서버가 그리고, 라우트는 `*` 리다이렉트를 막는다.
+  { path: '/camp-spots', element: <CampSpotListRouteView /> },
+  { path: '/camp-spots/:region', element: <CampSpotListRouteView /> },
   {
     path: '/gear-share/:id',
     element: <GearShareWrapper />,

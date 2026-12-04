@@ -15,6 +15,34 @@
         }
       },
       {
+        "source": "/camp-share/**",
+        "function": {
+          "functionId": "campSpotPages",
+          "region": "asia-northeast3"
+        }
+      },
+      {
+        "source": "/camp-spots",
+        "function": {
+          "functionId": "campSpotPages",
+          "region": "asia-northeast3"
+        }
+      },
+      {
+        "source": "/camp-spots/**",
+        "function": {
+          "functionId": "campSpotPages",
+          "region": "asia-northeast3"
+        }
+      },
+      {
+        "source": "/sitemap.xml",
+        "function": {
+          "functionId": "campSpotPages",
+          "region": "asia-northeast3"
+        }
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }
