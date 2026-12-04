@@ -34,6 +34,7 @@ import {
 } from "./group.js";
 import {onBagDeleted} from "./bagCleanup.js";
 import {groupInviteHtml} from "./groupInviteHtml.js";
+import {campSpotPages} from "./campSpotPages.js";
 import {rotateFeedContent} from "./feedRotation.js";
 import {sendWeekendBriefing} from "./weekendBriefing.js";
 import {
@@ -171,6 +172,7 @@ export {
   onGroupUserDeleted,
   onBagDeleted,
   groupInviteHtml,
+  campSpotPages,
   revenuecatWebhook,
   onSubscriptionUserDeleted,
   rotateFeedContent,

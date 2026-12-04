@@ -52,7 +52,7 @@ const db = admin.firestore();
 // 인스턴스 메모리 캐시. 실패 시에도 묵은 템플릿이 있으면 그걸 쓴다.
 let templateCache = {text: "", fetchedAt: 0};
 
-const readString = (value) => (typeof value === "string" ? value.trim() : "");
+export const readString = (value) => (typeof value === "string" ? value.trim() : "");
 
 export const escapeHtml = (value) =>
   String(value)
@@ -62,9 +62,9 @@ export const escapeHtml = (value) =>
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
 
-const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-const safeDecode = (value) => {
+export const safeDecode = (value) => {
   try {
     return decodeURIComponent(value);
   } catch (error) {
@@ -207,7 +207,7 @@ const replaceMetaTag = (html, key, value) => {
   );
 };
 
-const insertBeforeHeadEnd = (html, tag) => {
+export const insertBeforeHeadEnd = (html, tag) => {
   const headEndPattern = /<\/head\s*>/i;
 
   if (!headEndPattern.test(html)) {

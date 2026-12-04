@@ -33,6 +33,8 @@ export const getCampaignByPathname = (pathname: string) => {
   const CAMPAIGN_BY_PREFIX: [string, StoreCampaignType][] = [
     ['/bag-share/', StoreCampaignType.BagShare],
     ['/camp-share/', StoreCampaignType.CampShare],
+    // 박지 목록(CampSpotSeoSpec §4)도 박지 공유 캠페인으로 본다.
+    ['/camp-spots', StoreCampaignType.CampShare],
     ['/gear-share/', StoreCampaignType.GearShare],
     ['/group/', StoreCampaignType.GroupInvite],
     ['/celebrate', StoreCampaignType.Celebrate],
