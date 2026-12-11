@@ -1,8 +1,18 @@
 import admin from "firebase-admin";
-import {onDocumentUpdated} from "firebase-functions/v2/firestore";
+import {onDocumentCreated, onDocumentUpdated} from "firebase-functions/v2/firestore";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import * as functionsV1 from "firebase-functions/v1";
 import {logger} from "firebase-functions";
+import {dedupeTokenDocs} from "./weekendBriefing.js";
+import {
+  buildCommunityPushMessage,
+  excludeBlockingRecipients,
+  getCommunityPushType,
+  isCommunityTokenEnabled,
+  pickDeadTokenRefs,
+  pickRecipientUids,
+  shouldNotifyComment,
+} from "./communityPush.js";
 
 const REGION = "asia-northeast3";
 const FIRESTORE_BATCH_SIZE = 400;
@@ -713,4 +723,218 @@ export const pruneCommunityCommentPlaceholders = onSchedule({
     deletedCount,
     retainedCount,
   });
+});
+
+const toMillis = (value) => {
+  if (value && typeof value.toMillis === "function") {
+    return value.toMillis();
+  }
+
+  if (typeof value === "string") {
+    const time = Date.parse(value);
+
+    return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
+  }
+
+  return Number.NEGATIVE_INFINITY;
+};
+
+/**
+ * 답글이면 부모 댓글 작성자 uid. 부모가 없거나 published가 아니면(삭제·숨김) null.
+ */
+const loadParentAuthorId = async (postRef, parentId) => {
+  const parentSnapshot = await postRef.collection("comments").doc(parentId).get();
+
+  if (!parentSnapshot.exists) {
+    return null;
+  }
+
+  const parentData = parentSnapshot.data() || {};
+
+  return parentData.status === "published" ? parentData.authorId ?? null : null;
+};
+
+/**
+ * 받는 uid별로 users/{uid}/blocked-users/{commenterUid} 존재 여부를 읽는다(CM-17).
+ */
+const loadBlockedByUid = async (recipients, commenterUid) => {
+  const entries = await Promise.all(recipients.map(async (uid) => {
+    const snapshot = await db.collection("users").doc(uid)
+      .collection("blocked-users").doc(commenterUid).get();
+
+    return [uid, snapshot.exists];
+  }));
+
+  return new Map(entries);
+};
+
+/**
+ * 받는 사람들의 communityEnabled != false 토큰을 모은다. 같은 token 값은 하나만 남긴다.
+ */
+const loadCommunityTokens = async (recipients) => {
+  const snapshots = await Promise.all(recipients.map((uid) => {
+    return db.collection("users").doc(uid).collection("push-tokens").get();
+  }));
+  const docs = [];
+
+  snapshots.forEach((snapshot, index) => {
+    snapshot.docs.forEach((document) => {
+      const data = document.data() || {};
+
+      if (typeof data.token !== "string" || !data.token || !isCommunityTokenEnabled(data)) {
+        return;
+      }
+
+      docs.push({
+        uid: recipients[index],
+        token: data.token,
+        locale: data.locale,
+        ref: document.ref,
+        updatedAtMs: toMillis(data.updatedAt),
+      });
+    });
+  });
+
+  return dedupeTokenDocs(docs);
+};
+
+// 이벤트 id로 발송을 한 번만 하게 하는 함수 전용 컬렉션(클라이언트 읽기·쓰기 없음).
+const COMMUNITY_PUSH_EVENT_COLLECTION = "community-push-events";
+const ALREADY_EXISTS_CODE = 6;
+
+/**
+ * v2 Firestore 이벤트는 최소 1회 전달이라 같은 이벤트가 다시 올 수 있다.
+ * community-push-events/{eventId}를 create로 선점하고, 이미 있으면 false.
+ */
+const claimCommunityPushEvent = async ({eventId, postId, commentId}) => {
+  try {
+    await db.collection(COMMUNITY_PUSH_EVENT_COLLECTION).doc(eventId).create({
+      postId,
+      commentId,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+
+    return true;
+  } catch (error) {
+    if (error.code === ALREADY_EXISTS_CODE) {
+      return false;
+    }
+
+    throw error;
+  }
+};
+
+/**
+ * NT-14 커뮤니티 댓글·답글 알림. 새 댓글이 published이고 게시글도 published일 때만 보낸다.
+ * 재시도하면 같은 알림이 두 번 갈 수 있어 retry는 끄고, 실패는 로그만 남긴다.
+ */
+export const onCommunityCommentCreated = onDocumentCreated({
+  document: "community-posts/{postId}/comments/{commentId}",
+  region: REGION,
+  maxInstances: MAX_INSTANCES,
+}, async (event) => {
+  const {postId, commentId} = event.params;
+  const commentSnapshot = event.data;
+  const comment = commentSnapshot?.exists ? commentSnapshot.data() || {} : null;
+  const type = comment ? getCommunityPushType(comment) : null;
+
+  try {
+    if (!comment) {
+      return;
+    }
+
+    const postRef = commentSnapshot.ref.parent.parent;
+
+    if (!postRef) {
+      return;
+    }
+
+    const postSnapshot = await postRef.get();
+    const post = postSnapshot.exists ? postSnapshot.data() || {} : null;
+
+    if (!shouldNotifyComment({comment, post})) {
+      return;
+    }
+
+    const claimed = await claimCommunityPushEvent({eventId: event.id, postId, commentId});
+
+    if (!claimed) {
+      logger.info("이미 처리한 커뮤니티 댓글 알림 이벤트입니다.", {
+        postId,
+        commentId,
+        type,
+        eventId: event.id,
+      });
+
+      return;
+    }
+
+    const parentAuthorId = comment.parentId ?
+      await loadParentAuthorId(postRef, comment.parentId) :
+      null;
+    const candidates = pickRecipientUids({comment, postAuthorId: post.authorId, parentAuthorId});
+    const blockedByUid = candidates.length > 0 ?
+      await loadBlockedByUid(candidates, comment.authorId) :
+      new Map();
+    const recipients = excludeBlockingRecipients({recipients: candidates, blockedByUid});
+
+    if (recipients.length === 0) {
+      logger.info("커뮤니티 댓글 알림 받는 사람이 없습니다.", {
+        postId,
+        commentId,
+        type,
+        candidates: candidates.length,
+      });
+
+      return;
+    }
+
+    const {kept: tokens, duplicates} = await loadCommunityTokens(recipients);
+
+    if (tokens.length === 0) {
+      logger.info("커뮤니티 댓글 알림을 받을 토큰이 없습니다.", {
+        postId,
+        commentId,
+        type,
+        recipients: recipients.length,
+      });
+
+      return;
+    }
+
+    const messages = tokens.map(({token, locale}) => buildCommunityPushMessage({
+      token,
+      locale,
+      type,
+      postId,
+      authorName: comment.authorName,
+      body: comment.body,
+    }));
+    const response = await admin.messaging().sendEach(messages);
+    const deadRefs = pickDeadTokenRefs({tokens, responses: response.responses});
+    let cleaned = 0;
+
+    await Promise.all(deadRefs.map(async (ref) => {
+      try {
+        await ref.delete();
+        cleaned += 1;
+      } catch (error) {
+        logger.warn("만료 토큰 문서 삭제에 실패했습니다.", {path: ref.path, error: error.message});
+      }
+    }));
+
+    logger.info("커뮤니티 댓글 알림을 보냈습니다.", {
+      postId,
+      commentId,
+      type,
+      recipients: recipients.length,
+      tokens: tokens.length,
+      duplicateTokensSkipped: duplicates,
+      sent: response.successCount,
+      failed: response.failureCount,
+      cleaned,
+    });
+  } catch (error) {
+    logger.error("커뮤니티 댓글 알림 실패", {postId, commentId, type, error: error.message});
+  }
 });

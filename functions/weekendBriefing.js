@@ -32,9 +32,9 @@ const DEFAULT_CONFIG = Object.freeze({
   maxTargets: 2000,
 });
 // FCM이 이 코드로 거절한 토큰은 다시 쓸 수 없으므로 문서를 지운다(NT-11 실패 토큰 정리).
-const NOT_REGISTERED_ERROR_CODE = "messaging/registration-token-not-registered";
+export const NOT_REGISTERED_ERROR_CODE = "messaging/registration-token-not-registered";
 // invalid-argument는 페이로드 탓일 수도 있어, 같은 uid의 다른 토큰이 성공했을 때만 지운다.
-const INVALID_ARGUMENT_ERROR_CODE = "messaging/invalid-argument";
+export const INVALID_ARGUMENT_ERROR_CODE = "messaging/invalid-argument";
 // 실행 전체 토큰 중 invalid-argument가 이 비율을 넘으면 페이로드 문제로 보고 이후 삭제를 멈춘다.
 const INVALID_ARGUMENT_HALT_RATIO = 0.2;
 
