@@ -12,6 +12,7 @@ import {
   readString,
   safeDecode,
 } from "./groupInviteHtml.js";
+import {MAX_SITEMAP_URLS, readTripSitemapEntries} from "./tripSitemap.js";
 
 // 박지 공개 페이지 검색 노출(docs/camp/CampSpotSeoSpec.md).
 // /camp-share/{id}, /camp-spots, /camp-spots/{region}, /sitemap.xml 을 서버에서 그린다.
@@ -19,7 +20,7 @@ import {
 const REGION = "asia-northeast3";
 const MAX_INSTANCES = 10;
 
-const WEB_BASE_URL = "https://lessismore-7e070.web.app";
+export const WEB_BASE_URL = "https://lessismore-7e070.web.app";
 const PROD_TEMPLATE_URL = `${WEB_BASE_URL}/index.html`;
 const EMULATOR_TEMPLATE_URL = "http://127.0.0.1:5000/index.html";
 
@@ -550,7 +551,7 @@ const insertBody = (html, bodyHtml) => {
 };
 
 // robots 만 바꾼다(404·읽기 실패 — 템플릿 그대로 + noindex).
-const injectNoindex = (html) =>
+export const injectNoindex = (html) =>
   replaceNamedMeta(html, "robots", ROBOTS_NOINDEX);
 
 // 템플릿 <head> 태그를 바꾸고 <div id="root"> 앞에 서버 본문을 넣는다.
@@ -567,7 +568,7 @@ export const injectPage = (html, meta, bodyHtml) => {
 };
 
 // 템플릿을 못 가져왔을 때의 최소 HTML 뼈대(GA 포함, SPA 없음).
-const buildMinimalTemplate = () => `<!doctype html>
+export const buildMinimalTemplate = () => `<!doctype html>
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
@@ -686,7 +687,8 @@ const readLastmod = (updatedAt) => {
 };
 
 // 사이트맵(§7). 색인 대상이 없으면 `/` 만.
-export const buildSitemapXml = (indexableSpots) => {
+// extraEntries: [{path, lastmod}] — 여행 둘러보기 공개 페이지(앱 TripExchange.md TX-11).
+export const buildSitemapXml = (indexableSpots, extraEntries = []) => {
   const urls = [toSitemapUrl("/", "")];
 
   if (indexableSpots.length > 0) {
@@ -704,16 +706,23 @@ export const buildSitemapXml = (indexableSpots) => {
     });
   }
 
+  extraEntries.forEach(({path, lastmod}) => {
+    urls.push(toSitemapUrl(path, lastmod));
+  });
+
+  // 한 파일 상한 50,000(sitemaps.org). 박지 항목이 앞이라 넘치면 뒤쪽 여행·장비 항목부터 빠진다.
+  const capped = urls.slice(0, MAX_SITEMAP_URLS);
+
   return `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
-    `${urls.join("\n")}\n</urlset>\n`;
+    `${capped.join("\n")}\n</urlset>\n`;
 };
 
-// 읽기 실패(null)면 `/` 만 담고 짧게 캐시한다(§7).
-export const buildSitemapResponse = (indexableSpots) => ({
+// 읽기 실패(null)면 그 몫을 빼고 짧게 캐시한다(§7). tripEntries 는 공유 여행 항목.
+export const buildSitemapResponse = (indexableSpots, tripEntries = []) => ({
   status: 200,
-  xml: buildSitemapXml(indexableSpots || []),
-  cacheControl: indexableSpots === null ?
+  xml: buildSitemapXml(indexableSpots || [], tripEntries || []),
+  cacheControl: indexableSpots === null || tripEntries === null ?
     ERROR_CACHE_CONTROL :
     SITEMAP_CACHE_CONTROL,
 });
@@ -820,8 +829,8 @@ const spotsLoader = createCachedLoader({
   ttlMs: SPOTS_CACHE_TTL_MS,
 });
 
-// 실패하면 묵은 템플릿을, 그마저 없으면 null.
-const getTemplate = async () => {
+// 실패하면 묵은 템플릿을, 그마저 없으면 null. tripPages 도 같은 캐시를 쓴다.
+export const getTemplate = async () => {
   try {
     return await templateLoader.get();
   } catch (error) {
@@ -881,8 +890,13 @@ const sendHtml = (res, {status, html, cacheControl}) => {
 };
 
 const handleSitemap = async (res) => {
+  const [indexableSpots, tripEntries] = await Promise.all([
+    readIndexableSpots(SPOTS_READ_TIMEOUT_MS),
+    readTripSitemapEntries(),
+  ]);
   const {status, xml, cacheControl} = buildSitemapResponse(
-      await readIndexableSpots(SPOTS_READ_TIMEOUT_MS),
+      indexableSpots,
+      tripEntries,
   );
 
   res.set("Content-Type", "application/xml; charset=utf-8");
