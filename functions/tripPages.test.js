@@ -13,7 +13,9 @@ import {
   formatKg,
   formatMonth,
   formatPeriod,
+  formatWeatherDay,
   getCategoryLabel,
+  getWeatherLabel,
   isValidTripId,
   parseTripPath,
   APP_LINK_SCRIPT,
@@ -197,6 +199,48 @@ test("여행 본문: 이스케이프·카탈로그 링크·커스텀은 링크 �
   assert.match(html, /apps\.apple\.com[^"]*ct=trip_exchange/);
   assert.match(html, /카테고리별 무게/);
   assert.doesNotMatch(html, /<내 컵>/);
+});
+
+test("날씨 라벨: WMO 코드 → 한글, 모르는 코드는 정보 없음", () => {
+  assert.equal(getWeatherLabel(0), "맑음");
+  assert.equal(getWeatherLabel(3), "흐림");
+  assert.equal(getWeatherLabel(63), "비");
+  assert.equal(getWeatherLabel(73), "눈");
+  assert.equal(getWeatherLabel(1234), "정보 없음");
+  assert.equal(getWeatherLabel(undefined), "정보 없음");
+});
+
+test("일차 날씨: 상태 · 최저/최고(반올림), 없는 값은 뺀다", () => {
+  assert.equal(formatWeatherDay({code: 71, tempMin: -10.4, tempMax: -2.6}),
+      "약한 눈 · -10°/-3°");
+  assert.equal(formatWeatherDay({code: 0, tempMax: 4}), "맑음 · 최고 4°");
+  assert.equal(formatWeatherDay({tempMin: -0.4}), "최저 0°");
+  assert.equal(formatWeatherDay({}), "");
+});
+
+test("여행 본문: 여행지 이름이 있으면 박지 이름보다 우선, 일차별 날씨", () => {
+  const html = renderTripBody("b1", makeTrip({
+    locationName: "<설악산> 소공원",
+    weather: [
+      {code: 71, tempMin: -10, tempMax: -3, precipSum: 2.4, windSpeedMax: 8},
+      {code: 3, tempMin: -8.2, tempMax: -1.5},
+    ],
+  }));
+
+  assert.match(html, /여행지 &lt;설악산&gt; 소공원/);
+  assert.doesNotMatch(html, /여행지 설악 대피소/);
+  assert.doesNotMatch(html, /<설악산>/);
+  assert.match(html, /다녀온 날 날씨/);
+  assert.match(html, /1일차<\/span><span>약한 눈 · -10°\/-3°/);
+  assert.match(html, /2일차<\/span><span>흐림 · -8°\/-1°/);
+});
+
+test("여행 본문: 날씨가 없거나 배열이 아니면 날씨 섹션을 그리지 않는다", () => {
+  assert.doesNotMatch(renderTripBody("b1", makeTrip()), /다녀온 날 날씨/);
+  assert.doesNotMatch(renderTripBody("b1", makeTrip({weather: "x"})),
+      /다녀온 날 날씨/);
+  assert.doesNotMatch(renderTripBody("b1", makeTrip({weather: [{}, null]})),
+      /다녀온 날 날씨/);
 });
 
 test("여행 응답: 정상 페이지는 메타 주입 + 1분 CDN 캐시", () => {

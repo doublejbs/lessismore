@@ -2,8 +2,13 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  CONDITIONS_TERMS_VERSION,
+  MAX_LOCATION_NAME_LENGTH,
+  MAX_WEATHER_DAYS,
   MIN_SHARED_GEAR_COUNT,
   buildPublicTrip,
+  buildTripWeather,
+  canShareConditions,
   collectGearBagIds,
   computeEligibility,
   computeMaxTripGearCount,
@@ -22,6 +27,8 @@ import {
   listBagGears,
   nightsBucket,
   normalizeGear,
+  planSnapshotWrite,
+  readLocationName,
   readNickname,
   readWeight,
   toKstDate,
@@ -369,7 +376,7 @@ test("isSnapshotUnchanged: sharedAt·hidden·키 순서 무시", () => {
       false);
 });
 
-test("hasRelevantBagChange: 패킹·날씨·메모만 바뀌면 false", () => {
+test("hasRelevantBagChange: 패킹·예보·메모·좌표만 바뀌면 false", () => {
   const before = {...BAG};
 
   assert.equal(hasRelevantBagChange(before, {...BAG, packedGears: []}), false);
@@ -377,8 +384,22 @@ test("hasRelevantBagChange: 패킹·날씨·메모만 바뀌면 false", () => {
       false);
   assert.equal(hasRelevantBagChange(before, {
     ...BAG,
-    location: {...BAG.location, name: "다른 이름"},
+    location: {...BAG.location, latitude: 38, longitude: 129},
   }), false);
+  // 예정 여행(frozen 아님)의 예보 갱신은 스냅샷에 들어가지 않는다.
+  assert.equal(hasRelevantBagChange(
+      {...BAG, weather: {frozen: false, daily: [{date: "2026-01-10", code: 0}]}},
+      {...BAG, weather: {frozen: false, daily: [{date: "2026-01-10", code: 3}]}},
+  ), false);
+  // 여행지 이름(TX-1 버전 2)과 끝난 여행의 날씨는 영향이 있다.
+  assert.equal(hasRelevantBagChange(before, {
+    ...BAG,
+    location: {...BAG.location, name: "다른 이름"},
+  }), true);
+  assert.equal(hasRelevantBagChange(before, {
+    ...BAG,
+    weather: {frozen: true, daily: [{date: "2026-01-10", code: 0}]},
+  }), true);
   assert.equal(hasRelevantBagChange(before, {...BAG, name: "새 이름"}), true);
   assert.equal(hasRelevantBagChange(before, {...BAG, gears: ["a"]}), true);
   assert.equal(hasRelevantBagChange(before, {
@@ -496,4 +517,243 @@ test("readWeight 규칙: 쉼표 제거 → Number → parseFloat 폴백, 음수�
   assert.equal(readWeight(Infinity), 0);
   assert.equal(readWeight(true), 0);
   assert.equal(readWeight("12.5"), 12.5);
+});
+
+// --- 여행지 이름·날씨(TX-1 버전 2, DM-39) ---
+
+const FROZEN_WEATHER = {
+  fetchedAt: "2026-01-12T00:00:00.000Z",
+  locationName: "설악산",
+  latitude: 38.1,
+  longitude: 128.4,
+  frozen: true,
+  kind: "actual",
+  daily: [
+    {date: "2026-01-11", code: 3, tempMin: -8.2, tempMax: -1.5, precipSum: 0,
+      precipProb: 10, windSpeedMax: 6.1, windGustMax: 12, source: "archive"},
+    {date: "2026-01-10", code: 71, tempMin: -10, tempMax: -3, precipSum: 2.4,
+      precipProb: 80, windSpeedMax: 8, windGustMax: 15, source: "archive"},
+  ],
+};
+
+const V2_BAG = {
+  ...BAG,
+  location: {name: "  설악산 소공원  ", latitude: 38.1, longitude: 128.4,
+    campSpotId: "s1"},
+  weather: FROZEN_WEATHER,
+};
+
+test("canShareConditions: termsVersion 2 이상만", () => {
+  assert.equal(CONDITIONS_TERMS_VERSION, 2);
+  assert.equal(canShareConditions({enabled: true, termsVersion: 2}), true);
+  assert.equal(canShareConditions({enabled: true, termsVersion: 3}), true);
+  assert.equal(canShareConditions({enabled: true, termsVersion: 1}), false);
+  assert.equal(canShareConditions({enabled: true, termsVersion: "2"}), false);
+  assert.equal(canShareConditions({enabled: true}), false);
+  assert.equal(canShareConditions(null), false);
+});
+
+test("readLocationName: 앞뒤 공백 제거, 최대 60자, 없으면 빈 문자열", () => {
+  assert.equal(MAX_LOCATION_NAME_LENGTH, 60);
+  assert.equal(readLocationName(V2_BAG), "설악산 소공원");
+  assert.equal(readLocationName({location: {name: "가".repeat(80)}}),
+      "가".repeat(60));
+  assert.equal(readLocationName({location: {name: "   "}}), "");
+  assert.equal(readLocationName({location: {name: 3}}), "");
+  assert.equal(readLocationName({}), "");
+  assert.equal(readLocationName(null), "");
+});
+
+test("buildTripWeather: frozen 이 아니면 없음", () => {
+  assert.equal(buildTripWeather({...FROZEN_WEATHER, frozen: false}), undefined);
+  assert.equal(buildTripWeather({...FROZEN_WEATHER, frozen: "true"}), undefined);
+  assert.equal(buildTripWeather({frozen: true, daily: "x"}), undefined);
+  assert.equal(buildTripWeather({frozen: true, daily: []}), undefined);
+  assert.equal(buildTripWeather(undefined), undefined);
+});
+
+test("buildTripWeather: 날짜순, 5개 필드만(날짜·좌표·source·강수확률·돌풍 제외)", () => {
+  assert.deepEqual(buildTripWeather(FROZEN_WEATHER), [
+    {code: 71, tempMin: -10, tempMax: -3, precipSum: 2.4, windSpeedMax: 8},
+    {code: 3, tempMin: -8.2, tempMax: -1.5, precipSum: 0, windSpeedMax: 6.1},
+  ]);
+});
+
+test("buildTripWeather: 유한한 숫자가 아닌 값은 뺀다, 빈 일차·객체 아닌 항목은 버린다", () => {
+  const weather = buildTripWeather({
+    frozen: true,
+    daily: [
+      {date: "2026-01-10", code: "3", tempMin: NaN, tempMax: 4,
+        precipSum: Infinity, windSpeedMax: null},
+      null,
+      "x",
+      {date: "2026-01-11", code: "x", tempMin: "1"},
+      {date: "2026-01-12", code: 0},
+    ],
+  });
+
+  assert.deepEqual(weather, [{tempMax: 4}, {code: 0}]);
+});
+
+test("buildTripWeather: 최대 14일", () => {
+  assert.equal(MAX_WEATHER_DAYS, 14);
+
+  const daily = Array.from({length: 20}, (_value, index) => ({
+    date: `2026-02-${String(index + 1).padStart(2, "0")}`,
+    code: index,
+  }));
+  const weather = buildTripWeather({frozen: true, daily: daily.reverse()});
+
+  assert.equal(weather.length, 14);
+  assert.deepEqual(weather.map((day) => day.code),
+      Array.from({length: 14}, (_value, index) => index));
+});
+
+test("buildPublicTrip: 버전 1이면 박지 이름만(이전 범위)", () => {
+  const trip = buildPublicTrip({
+    bag: V2_BAG,
+    gears: [],
+    ownerName: "n",
+    campSpotName: "설악 대피소",
+    includeConditions: false,
+  });
+
+  assert.equal(trip.campSpotName, "설악 대피소");
+  ["locationName", "campSpotId", "weather"]
+      .forEach((key) => assert.equal(key in trip, false, key));
+});
+
+test("buildPublicTrip: 버전 2면 여행지 이름·박지 id·끝난 여행 날씨, 좌표는 없다", () => {
+  const trip = buildPublicTrip({
+    bag: V2_BAG,
+    gears: [],
+    ownerName: "n",
+    campSpotName: "설악 대피소",
+    includeConditions: true,
+  });
+
+  assert.equal(trip.campSpotName, "설악 대피소");
+  assert.equal(trip.locationName, "설악산 소공원");
+  assert.equal(trip.campSpotId, "s1");
+  assert.equal(trip.weather.length, 2);
+
+  const json = JSON.stringify(trip);
+
+  ["latitude", "longitude", "38.1", "128.4", "date", "2026-01-1", "source",
+    "archive", "precipProb", "windGustMax", "fetchedAt", "startDate"]
+      .forEach((word) => assert.equal(json.includes(word), false, word));
+});
+
+test("buildPublicTrip: 버전 2라도 예정 여행(frozen false)은 날씨 없음, 빈 이름·박지 id 는 뺀다", () => {
+  const trip = buildPublicTrip({
+    bag: {
+      ...V2_BAG,
+      location: {name: " ", latitude: 1, longitude: 2, campSpotId: 7},
+      weather: {...FROZEN_WEATHER, frozen: false},
+    },
+    gears: [],
+    ownerName: "n",
+    includeConditions: true,
+  });
+
+  ["locationName", "campSpotId", "weather", "campSpotName"]
+      .forEach((key) => assert.equal(key in trip, false, key));
+});
+
+test("planSnapshotWrite: 기존 문서가 없으면 set + sharedAt + 복원한 댓글 수", () => {
+  const trip = {name: "a", month: "2026-01"};
+
+  assert.deepEqual(planSnapshotWrite({trip, existing: null, restoredCommentCount: 2}), {
+    mode: "set",
+    data: {name: "a", month: "2026-01", commentCount: 2},
+    deleteFields: [],
+    setSharedAt: true,
+  });
+  assert.deepEqual(
+      planSnapshotWrite({trip, existing: undefined, restoredCommentCount: 0}).data,
+      {name: "a", month: "2026-01"},
+  );
+  assert.deepEqual(
+      planSnapshotWrite({trip, existing: null, restoredCommentCount: -3.5}).data,
+      {name: "a", month: "2026-01"},
+  );
+});
+
+test("planSnapshotWrite: 기존 문서는 update — hidden·commentCount·sharedAt 은 싣지 않고 없어진 옵셔널 키는 지운다", () => {
+  const plan = planSnapshotWrite({
+    trip: {name: "b", locationName: "설악산"},
+    existing: {
+      name: "a",
+      month: "2026-01",
+      campSpotName: "대피소",
+      weather: [{code: 0}],
+      hidden: true,
+      commentCount: 4,
+      sharedAt: {_seconds: 1},
+      unknownField: 1,
+    },
+    restoredCommentCount: 9,
+  });
+
+  assert.equal(plan.mode, "update");
+  assert.deepEqual(plan.data, {name: "b", locationName: "설악산"});
+  assert.deepEqual(plan.deleteFields.sort(), ["campSpotName", "month", "weather"]);
+  assert.equal(plan.setSharedAt, false);
+  ["hidden", "commentCount", "sharedAt"]
+      .forEach((key) => assert.equal(key in plan.data, false, key));
+});
+
+test("planSnapshotWrite: sharedAt 이 없는 옛 문서는 갱신 때 채운다", () => {
+  const plan = planSnapshotWrite({trip: {name: "b"}, existing: {name: "a"}});
+
+  assert.equal(plan.mode, "update");
+  assert.equal(plan.setSharedAt, true);
+});
+
+test("readLocationName: 끝에 붙은 번지 토큰을 뗀다", () => {
+  const read = (name) => readLocationName({location: {name}});
+
+  assert.equal(read("강원 인제군 북면 용대리 산 12-1"), "강원 인제군 북면 용대리");
+  assert.equal(read("경기도 성남시 분당구 미금일로 58"), "경기도 성남시 분당구 미금일로");
+  assert.equal(read("서울 중구 세종대로 58번지"), "서울 중구 세종대로");
+  assert.equal(read("서울 중구 세종대로 12-1번지"), "서울 중구 세종대로");
+  assert.equal(read("부산 해운대구 우동 58호"), "부산 해운대구 우동");
+  assert.equal(read("강원 인제군 북면 용대리 산12-1"), "강원 인제군 북면 용대리");
+  assert.equal(read("강원  인제군   용대리 12 3"), "강원 인제군 용대리");
+});
+
+test("readLocationName: 번지 패턴이 아닌 토큰은 그대로, 다 지워지면 빈 값", () => {
+  const read = (name) => readLocationName({location: {name}});
+
+  assert.equal(read("지리산 세석대피소"), "지리산 세석대피소");
+  assert.equal(read("강씨봉"), "강씨봉");
+  assert.equal(read("자라섬 제2야영장"), "자라섬 제2야영장");
+  assert.equal(read("남산 2호선"), "남산 2호선");
+  assert.equal(read("한라산"), "한라산");
+  assert.equal(read("산 12-1"), "");
+  assert.equal(read("58"), "");
+});
+
+test("buildPublicTrip: 번지만 있는 여행지 이름은 필드를 뺀다", () => {
+  const trip = buildPublicTrip({
+    bag: {...V2_BAG, location: {name: "산 12-1", latitude: 1, longitude: 2}},
+    gears: [],
+    ownerName: "n",
+    includeConditions: true,
+  });
+
+  assert.equal("locationName" in trip, false);
+});
+
+test("isSnapshotUnchanged: commentCount 는 비교하지 않는다", () => {
+  const next = buildPublicTrip({
+    bag: V2_BAG,
+    gears: [],
+    ownerName: "n",
+    includeConditions: true,
+  });
+  const existing = {...JSON.parse(JSON.stringify(next)), commentCount: 4};
+
+  assert.equal(isSnapshotUnchanged(existing, next), true);
+  assert.equal(isSnapshotUnchanged({...existing, weather: []}, next), false);
 });

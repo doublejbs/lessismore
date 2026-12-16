@@ -125,6 +125,40 @@ const FINE_CATEGORY_LABEL = {
   etc: "기타",
 };
 
+// 앱 model/weather/WeatherCode.ts + locales/ko.json `weather.code.*`(WMO 코드)와 같은 한글 상태.
+// weekendBriefing.js 에도 같은 표가 있다 — 그 모듈은 예약 함수·Firestore 를 함께 불러와 여기서는 복제한다.
+const WEATHER_LABELS = Object.freeze({
+  0: "맑음",
+  1: "대체로 맑음",
+  2: "구름 조금",
+  3: "흐림",
+  45: "안개",
+  48: "서리 안개",
+  51: "약한 이슬비",
+  53: "이슬비",
+  55: "강한 이슬비",
+  56: "어는 이슬비",
+  57: "강한 어는 이슬비",
+  61: "약한 비",
+  63: "비",
+  65: "강한 비",
+  66: "어는 비",
+  67: "강한 어는 비",
+  71: "약한 눈",
+  73: "눈",
+  75: "강한 눈",
+  77: "싸락눈",
+  80: "약한 소나기",
+  81: "소나기",
+  82: "강한 소나기",
+  85: "약한 소낙눈",
+  86: "강한 소낙눈",
+  95: "뇌우",
+  96: "우박 동반 뇌우",
+  99: "강한 우박 뇌우",
+});
+const UNKNOWN_WEATHER_LABEL = "정보 없음";
+
 const TRIP_STYLE = `<style id="trip-page-style">
       #${STATIC_ROOT_ID} { background: #FFFFFF; color: #000000; padding: 24px 24px 48px; box-sizing: border-box; }
       #${STATIC_ROOT_ID} * { box-sizing: border-box; }
@@ -187,8 +221,10 @@ if (admin.apps.length === 0) {
 
 const readArray = (value) => (Array.isArray(value) ? value : []);
 
-const readNumber = (value) =>
-  typeof value === "number" && Number.isFinite(value) ? value : 0;
+const isFiniteNumber = (value) =>
+  typeof value === "number" && Number.isFinite(value);
+
+const readNumber = (value) => (isFiniteNumber(value) ? value : 0);
 
 // Firestore 문서 id 로 쓸 만한 값인지(자동 id 문자 + 몇몇 기호). `/`·`.`·`..`·`__x__` 불가.
 export const isValidTripId = (id) => {
@@ -268,6 +304,41 @@ export const formatMonth = (month) => {
 
 const joinParts = (parts, separator = " · ") =>
   parts.map(readString).filter((part) => part.length > 0).join(separator);
+
+export const getWeatherLabel = (code) =>
+  (isFiniteNumber(code) && WEATHER_LABELS[code]) || UNKNOWN_WEATHER_LABEL;
+
+// 반올림 정수 기온. -0 은 0 으로.
+const formatTemperature = (value) => `${Math.round(value) || 0}°`;
+
+const formatTemperatureRange = (day) => {
+  const hasMin = isFiniteNumber(day.tempMin);
+  const hasMax = isFiniteNumber(day.tempMax);
+
+  if (hasMin && hasMax) {
+    return `${formatTemperature(day.tempMin)}/${formatTemperature(day.tempMax)}`;
+  }
+
+  if (hasMin) {
+    return `최저 ${formatTemperature(day.tempMin)}`;
+  }
+
+  if (hasMax) {
+    return `최고 ${formatTemperature(day.tempMax)}`;
+  }
+
+  return "";
+};
+
+// 일차 날씨 한 줄: `약한 눈 · -10°/-3°`. 값이 없으면 "".
+export const formatWeatherDay = (day) => {
+  const safeDay = day && typeof day === "object" ? day : {};
+
+  return joinParts([
+    isFiniteNumber(safeDay.code) ? getWeatherLabel(safeDay.code) : "",
+    formatTemperatureRange(safeDay),
+  ]);
+};
 
 export const getGearDisplayName = (gear) =>
   readString(gear && gear.nameKorean) || readString(gear && gear.name);
@@ -444,10 +515,18 @@ export const renderTripBody = (bagId, trip) => {
     `장비 ${readNumber(trip.gearCount)}개`,
     trip.ownerName,
   ]);
-  const spotName = readString(trip.campSpotName);
+  // 여행지 이름(버전 2)이 있으면 그것을, 없으면 등록 박지 이름(버전 1 범위)을 쓴다(TX-1).
+  const spotName = readString(trip.locationName) || readString(trip.campSpotName);
   const spotLine = spotName ?
     `<p class="tp-sub">여행지 ${escapeHtml(spotName)}</p>` :
     "";
+  // 끝난 여행의 날씨 — 날짜 없이 일차 순서로(TX-1·TX-5).
+  const weatherRows = readArray(trip.weather)
+      .map(formatWeatherDay)
+      .map((line, index) => (line ?
+        `<li><span>${index + 1}일차</span><span>${escapeHtml(line)}</span></li>` :
+        ""))
+      .join("");
   const breakdown = buildCategoryBreakdown(gears)
       .map((entry) => `<li><span>${escapeHtml(entry.label)} ` +
         `<span class="tp-sub">${entry.count}개</span></span>` +
@@ -462,6 +541,10 @@ export const renderTripBody = (bagId, trip) => {
       `<p class="tp-total">${escapeHtml(formatKg(trip.totalWeight))}</p>` +
       renderAppLink(`${APP_SCHEME_BASE}/${encodeURIComponent(bagId)}`,
           "앱에서 이 배낭 복사하기") +
+      (weatherRows ?
+        `<section class="tp-section"><h2 class="tp-section-title">다녀온 날 날씨</h2>` +
+        `<ul class="tp-list tp-bars">${weatherRows}</ul></section>` :
+        "") +
       (breakdown ?
         `<section class="tp-section"><h2 class="tp-section-title">카테고리별 무게</h2>` +
         `<ul class="tp-list tp-bars">${breakdown}</ul></section>` :

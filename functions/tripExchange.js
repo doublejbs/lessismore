@@ -7,6 +7,7 @@ import * as functionsV1 from "firebase-functions/v1";
 import {logger} from "firebase-functions";
 import {
   buildPublicTrip,
+  canShareConditions,
   collectGearBagIds,
   computeOwnerStats,
   hasRelevantBagChange,
@@ -17,6 +18,7 @@ import {
   isShareable,
   isSnapshotUnchanged,
   listBagGears,
+  planSnapshotWrite,
   readNickname,
 } from "./tripExchangeSnapshot.js";
 
@@ -36,6 +38,9 @@ const CONSENT_COLLECTION = "trip-exchange-consents";
 const PUBLIC_TRIP_COLLECTION = "public-trips";
 const CAMP_SPOT_COLLECTION = "camp-spot";
 const CAMP_SPOT_ACTIVE_STATUS = "active";
+const COMMENT_SUBCOLLECTION = "comments";
+const PUBLISHED_COMMENT_STATUS = "published";
+const NOT_FOUND_CODE = 5;
 
 if (admin.apps.length === 0) {
   admin.initializeApp();
@@ -127,10 +132,81 @@ const readConsent = async (uid) => {
 
 const isConsentEnabled = (consent) => Boolean(consent) && consent.enabled === true;
 
+// 철회·제외로 내릴 때는 사본만 지운다 — 질문·댓글(TX-13)은 남겨 다시 공유하면 다시 보이게 한다.
 const deleteAllOwnerTrips = (uid) =>
   deleteQueryInBatches(
       db.collection(PUBLIC_TRIP_COLLECTION).where("ownerId", "==", uid),
   );
+
+// 사본과 하위 댓글까지 지운다(소유자 탈퇴 TX-13). 문서가 없어도 하위 컬렉션은 지운다.
+const deleteTripWithComments = (bagId) =>
+  db.recursiveDelete(getPublicTripRef(bagId));
+
+// 배낭이 지워지면 그 여행의 댓글은 돌아갈 곳이 없다 — 하위 댓글만 지운다(사본은 동기화가 지운다).
+const deleteTripComments = (bagId) =>
+  db.recursiveDelete(getPublicTripRef(bagId).collection(COMMENT_SUBCOLLECTION));
+
+// 탈퇴: 남은 사본(ownerId) + 아직 남은 소유자 배낭 id 의 사본 자리(철회로 사본이 없어도 댓글이 남아 있을 수 있다).
+const deleteAllOwnerTripsWithComments = async (uid) => {
+  const [tripSnapshot, bagSnapshot] = await Promise.all([
+    db.collection(PUBLIC_TRIP_COLLECTION).where("ownerId", "==", uid)
+        .select()
+        .get(),
+    db.collection(BAG_COLLECTION).where("userId", "==", uid)
+        .select()
+        .get(),
+  ]);
+  const bagIds = new Set([
+    ...tripSnapshot.docs.map((document) => document.id),
+    ...bagSnapshot.docs.map((document) => document.id),
+  ]);
+
+  let failedCount = 0;
+
+  // 하나가 실패해도 나머지는 계속 지운다.
+  for (const bagId of bagIds) {
+    try {
+      await deleteTripWithComments(bagId);
+    } catch (error) {
+      failedCount += 1;
+      logger.error("여행 둘러보기 탈퇴 사본·댓글 삭제에 실패했습니다.", {
+        uid,
+        bagId,
+        error: error && error.message,
+      });
+    }
+  }
+
+  return {tripCount: tripSnapshot.size, scannedCount: bagIds.size, failedCount};
+};
+
+// 사본을 새로 만들 때(기존 문서 없음) 남아 있던 published 댓글 수를 센다(commentCount 복원).
+const countPublishedComments = async (bagId) => {
+  const snapshot = await getPublicTripRef(bagId)
+      .collection(COMMENT_SUBCOLLECTION)
+      .where("status", "==", PUBLISHED_COMMENT_STATUS)
+      .count()
+      .get();
+
+  return snapshot.data().count;
+};
+
+const readRestoredCommentCounts = async (bagIds) => {
+  const entries = await Promise.all(bagIds.map(async (bagId) => {
+    try {
+      return [bagId, await countPublishedComments(bagId)];
+    } catch (error) {
+      logger.warn("여행 둘러보기 댓글 수 복원에 실패했습니다.", {
+        bagId,
+        error: error && error.message,
+      });
+
+      return [bagId, 0];
+    }
+  }));
+
+  return new Map(entries);
+};
 
 // 동의가 없을 때: 대상 배낭의 남은 스냅샷만 지운다(소유자가 같을 때만).
 const deleteStaleTrips = async (uid, bagIds) => {
@@ -390,11 +466,43 @@ const revertIfConsentRevoked = async (uid) => {
   return {revoked: true, deleted};
 };
 
+// 기존 사본 갱신은 문서마다 update 한다 — 하나가 그 사이 지워져도(NOT_FOUND, 철회·삭제와 겹침)
+// 다른 갱신이 같이 실패하지 않게, 지워진 문서는 다시 만들지 않고 건너뛴다. 갱신한 수를 돌려준다.
+const applySnapshotUpdates = async (updates) => {
+  let updated = 0;
+
+  for (const chunk of splitIntoChunks(updates, FIRESTORE_BATCH_SIZE)) {
+    const results = await Promise.allSettled(chunk.map(({bagId, data}) =>
+      getPublicTripRef(bagId).update(data)));
+
+    results.forEach((result, index) => {
+      if (result.status === "fulfilled") {
+        updated += 1;
+
+        return;
+      }
+
+      const error = result.reason;
+
+      if (error && error.code === NOT_FOUND_CODE) {
+        return;
+      }
+
+      logger.error("여행 둘러보기 사본 갱신에 실패했습니다.", {
+        bagId: chunk[index].bagId,
+        error: error && error.message,
+      });
+    });
+  }
+
+  return updated;
+};
+
 /**
  * 소유자 한 명의 스냅샷과 통계를 맞춘다.
  * targetBagIds 가 null 이면 모든 배낭을 다시 맞추고 고아 스냅샷도 지운다(동의 변경).
  * 아니면 대상 배낭과 그 장비만 읽는다(배낭·장비 트리거 — 창고 전체를 읽지 않는다).
- * 내용이 같은 스냅샷은 다시 쓰지 않는다 — sharedAt(최근 공유순)이 흔들리지 않게.
+ * 내용이 같은 스냅샷은 다시 쓰지 않는다. sharedAt(최근 공유순)은 사본을 처음 만들 때만 쓴다(planSnapshotWrite).
  */
 const syncOwner = async (uid, targetBagIds, consent) => {
   const isFullSync = targetBagIds === null;
@@ -450,7 +558,8 @@ const syncOwner = async (uid, targetBagIds, consent) => {
   );
 
   const operations = [];
-  let written = 0;
+  const pendingWrites = [];
+  const includeConditions = canShareConditions(consent);
   let deleted = 0;
 
   targets.forEach((bagId) => {
@@ -459,6 +568,7 @@ const syncOwner = async (uid, targetBagIds, consent) => {
 
     // 공유 대상이 아니거나 소유자 배낭이 아닌(삭제된) 배낭 — 내 스냅샷이 있으면 내린다.
     // existingTrips 는 ownerId == uid 인 문서뿐이라 다른 소유자 문서는 건드리지 않는다.
+    // 댓글은 남긴다(다시 공유하면 다시 보인다 — TX-13).
     if (!summary || !summary.shareable) {
       if (existing) {
         operations.push((batch) => batch.delete(getPublicTripRef(bagId)));
@@ -473,21 +583,45 @@ const syncOwner = async (uid, targetBagIds, consent) => {
       gears: summary.gears,
       ownerName,
       campSpotName: campSpotNames.get(readCampSpotId(summary.bag)),
+      includeConditions,
     });
 
     if (isSnapshotUnchanged(existing, trip)) {
       return;
     }
 
-    const document = {...trip, sharedAt: FieldValue.serverTimestamp()};
+    pendingWrites.push({bagId, trip, existing});
+  });
 
-    // 운영자 숨김은 다시 써도 유지한다(DM-39).
-    if (existing && existing.hidden === true) {
-      document.hidden = true;
+  // 새로 만드는 사본만 댓글 수를 센다 — 기존 사본의 commentCount 는 건드리지 않는다.
+  const restoredCommentCounts = await readRestoredCommentCounts(
+      pendingWrites.filter((entry) => !entry.existing).map((entry) => entry.bagId),
+  );
+  const updates = [];
+  let created = 0;
+
+  pendingWrites.forEach(({bagId, trip, existing}) => {
+    const plan = planSnapshotWrite({
+      trip,
+      existing,
+      restoredCommentCount: restoredCommentCounts.get(bagId),
+    });
+    const data = {...plan.data};
+
+    plan.deleteFields.forEach((field) => {
+      data[field] = FieldValue.delete();
+    });
+
+    if (plan.setSharedAt) {
+      data.sharedAt = FieldValue.serverTimestamp();
     }
 
-    operations.push((batch) => batch.set(getPublicTripRef(bagId), document));
-    written += 1;
+    if (plan.mode === "set") {
+      operations.push((batch) => batch.set(getPublicTripRef(bagId), data));
+      created += 1;
+    } else {
+      updates.push({bagId, data});
+    }
   });
 
   if (isFullSync) {
@@ -500,6 +634,9 @@ const syncOwner = async (uid, targetBagIds, consent) => {
   }
 
   await commitOperations(operations);
+
+  const updated = await applySnapshotUpdates(updates);
+  const written = created + updated;
 
   if (written > 0) {
     const reverted = await revertIfConsentRevoked(uid);
@@ -576,6 +713,19 @@ export const onTripExchangeBagWritten = onDocumentWritten({
       bagId,
       error: error && error.message,
     });
+  }
+
+  // 배낭 삭제(소유자 탈퇴 시 앱이 배낭을 먼저 지운다 포함) → 그 여행의 댓글도 지운다(TX-13).
+  // 스냅샷 동기화가 실패해도 따로 실행한다.
+  if (!after) {
+    try {
+      await deleteTripComments(bagId);
+    } catch (error) {
+      logger.error("여행 둘러보기 배낭 삭제 후 댓글 정리에 실패했습니다.", {
+        bagId,
+        error: error && error.message,
+      });
+    }
   }
 });
 
@@ -703,7 +853,7 @@ export const onTripExchangeNicknameChanged = onDocumentUpdated({
   }
 });
 
-// 회원 탈퇴 → 동의 문서와 스냅샷 전부 삭제(TX-6).
+// 회원 탈퇴 → 동의 문서와 스냅샷(하위 댓글 포함) 전부 삭제(TX-6·TX-13).
 export const onTripExchangeUserDeleted = functionsV1
     .region(REGION)
     .runWith({
@@ -718,11 +868,15 @@ export const onTripExchangeUserDeleted = functionsV1
         // 스스로 사본을 지우게 한다(DM-39). 그다음 남은 사본을 지운다.
         await getConsentRef(uid).delete();
 
-        const tripCount = await deleteAllOwnerTrips(uid);
+        // 사본과 하위 질문·댓글까지 지운다(TX-13).
+        const {tripCount, scannedCount, failedCount} =
+          await deleteAllOwnerTripsWithComments(uid);
 
         logger.info("여행 둘러보기 회원 탈퇴 정리를 완료했습니다.", {
           uid,
           tripCount,
+          scannedCount,
+          failedCount,
         });
       } catch (error) {
         logger.error("여행 둘러보기 회원 탈퇴 정리에 실패했습니다.", {

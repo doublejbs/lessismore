@@ -43,6 +43,7 @@ import {
   onTripExchangeNicknameChanged,
   onTripExchangeUserDeleted,
 } from "./tripExchange.js";
+import {onTripExchangeCommentWritten} from "./tripExchangeComments.js";
 import {rotateFeedContent} from "./feedRotation.js";
 import {sendWeekendBriefing} from "./weekendBriefing.js";
 import {
@@ -187,6 +188,7 @@ export {
   onTripExchangeConsentWritten,
   onTripExchangeNicknameChanged,
   onTripExchangeUserDeleted,
+  onTripExchangeCommentWritten,
   revenuecatWebhook,
   onSubscriptionUserDeleted,
   rotateFeedContent,

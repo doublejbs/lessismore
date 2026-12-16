@@ -4,6 +4,21 @@
 // 장비가 이 수보다 적은 여행은 공유하지 않는다(TX-1).
 export const MIN_SHARED_GEAR_COUNT = 5;
 
+// 이 동의 버전부터 여행지 이름·끝난 여행 날씨를 공유한다(TX-1·TX-2, 2026-12-16).
+export const CONDITIONS_TERMS_VERSION = 2;
+// 공개 사본 여행지 이름 최대 길이(코드 포인트).
+export const MAX_LOCATION_NAME_LENGTH = 60;
+// 공개 사본 날씨 최대 일수.
+export const MAX_WEATHER_DAYS = 14;
+// 공개 사본 날씨 일차에 남기는 값. 날짜·좌표·source·강수확률·돌풍은 넣지 않는다(DM-39).
+const WEATHER_DAY_FIELDS = [
+  "code",
+  "tempMin",
+  "tempMax",
+  "precipSum",
+  "windSpeedMax",
+];
+
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -27,7 +42,8 @@ export const RELEVANT_GEAR_FIELDS = [
   "bags",
 ];
 
-// 스냅샷에 영향을 주는 배낭 필드. 패킹·날씨·메모 등은 무시한다.
+// 스냅샷에 영향을 주는 배낭 필드. 패킹·메모 등은 무시한다.
+// 여행지(location)·날씨(weather)는 hasRelevantBagChange 가 공개 사본에 들어가는 값만 따로 비교한다.
 const RELEVANT_BAG_FIELDS = [
   "name",
   "gears",
@@ -54,6 +70,9 @@ export const NightsBucket = Object.freeze({
 const readText = (value) => (typeof value === "string" ? value.trim() : "");
 
 const readArray = (value) => (Array.isArray(value) ? value : []);
+
+const isFiniteNumber = (value) =>
+  typeof value === "number" && Number.isFinite(value);
 
 const pad2 = (value) => String(value).padStart(2, "0");
 
@@ -268,9 +287,16 @@ const collectCatalogGearIds = (gears) => {
 const sumWeight = (gears) =>
   gears.reduce((total, gear) => total + gear.weight, 0);
 
-// DM-39 public-trips 문서(sharedAt·hidden 제외 — 호출부가 붙인다).
-// 정확한 날짜·위치·날씨·메모는 절대 넣지 않는다(TX-1). 없는 옵셔널 필드는 키 자체를 뺀다.
-export const buildPublicTrip = ({bag, gears, ownerName, campSpotName}) => {
+// DM-39 public-trips 문서(sharedAt·hidden·commentCount 제외 — 호출부가 붙인다).
+// 정확한 날짜·좌표·예정 여행 날씨·메모는 절대 넣지 않는다(TX-1). 없는 옵셔널 필드는 키 자체를 뺀다.
+// includeConditions: 소유자 동의 버전이 2 이상일 때만 true — 여행지 이름·박지 id·끝난 여행 날씨(TX-1).
+export const buildPublicTrip = ({
+  bag,
+  gears,
+  ownerName,
+  campSpotName,
+  includeConditions = false,
+}) => {
   const safeBag = bag || {};
   const safeGears = readArray(gears);
   const month = computeMonth(safeBag.startDate);
@@ -306,7 +332,158 @@ export const buildPublicTrip = ({bag, gears, ownerName, campSpotName}) => {
     trip.campSpotName = spotName;
   }
 
+  if (includeConditions !== true) {
+    return trip;
+  }
+
+  const locationName = readLocationName(safeBag);
+  const campSpotId = readCampSpotId(safeBag);
+  const weather = buildTripWeather(safeBag.weather);
+
+  if (locationName.length > 0) {
+    trip.locationName = locationName;
+  }
+
+  if (campSpotId.length > 0) {
+    trip.campSpotId = campSpotId;
+  }
+
+  if (weather !== undefined) {
+    trip.weather = weather;
+  }
+
   return trip;
+};
+
+// 소유자 동의 버전이 2 이상인지(여행지 이름·날씨 공유 범위).
+export const canShareConditions = (consent) =>
+  Boolean(consent) &&
+  isFiniteNumber(consent.termsVersion) &&
+  consent.termsVersion >= CONDITIONS_TERMS_VERSION;
+
+// 주소 끝 번지 토큰: `산`, `58`, `12-1`, `58번지`, `12-1번지`, `58호`, `산12-1`. 토큰 전체가 맞을 때만.
+const ADDRESS_NUMBER_TOKEN = /^(산|산?\d+(-\d+)?(번지|호)?)$/;
+
+// 끝에 붙은 번지 토큰을 뒤에서부터 뗀다(직접 고른 위치는 역지오코딩 주소라 번지까지 들어온다).
+// `지리산 세석대피소`·`강씨봉`·`제2야영장`처럼 이름 일부인 토큰은 그대로 둔다.
+const stripAddressNumbers = (name) => {
+  const tokens = name.split(/\s+/).filter((token) => token.length > 0);
+
+  while (tokens.length > 0 && ADDRESS_NUMBER_TOKEN.test(tokens[tokens.length - 1])) {
+    tokens.pop();
+  }
+
+  return tokens.join(" ");
+};
+
+// bag.location.name — 앞뒤 공백 제거, 끝 번지 제거, 최대 60자(코드 포인트). 좌표는 읽지 않는다.
+export const readLocationName = (bag) => {
+  const location = bag && bag.location;
+  const name = location && typeof location === "object" ?
+    stripAddressNumbers(readText(location.name)) :
+    "";
+
+  return Array.from(name).slice(0, MAX_LOCATION_NAME_LENGTH).join("").trim();
+};
+
+const readDateKey = (day) => (typeof day.date === "string" ? day.date : "");
+
+// 날짜가 없는 일차는 뒤로 보낸다(정렬은 안정적이라 원래 순서를 지킨다).
+const compareWeatherDays = (a, b) => {
+  const dateA = readDateKey(a);
+  const dateB = readDateKey(b);
+
+  if (dateA === dateB) {
+    return 0;
+  }
+
+  if (dateA.length === 0) {
+    return 1;
+  }
+
+  if (dateB.length === 0) {
+    return -1;
+  }
+
+  return dateA < dateB ? -1 : 1;
+};
+
+const pickWeatherDay = (day) =>
+  WEATHER_DAY_FIELDS.reduce((result, field) => {
+    if (isFiniteNumber(day[field])) {
+      result[field] = day[field];
+    }
+
+    return result;
+  }, {});
+
+// 끝난 여행(bag.weather.frozen === true)의 일별 날씨 → [{code, tempMin, tempMax, precipSum, windSpeedMax}].
+// 날짜순으로 정렬하고 날짜는 버린다(일차 순서만 남긴다). 유한한 숫자가 아닌 값은 빼고,
+// 남는 값이 없는 일차는 버린다. 최대 14일. 결과가 비면 undefined(필드 생략).
+export const buildTripWeather = (weather) => {
+  if (!weather || typeof weather !== "object" || weather.frozen !== true ||
+    !Array.isArray(weather.daily)) {
+    return undefined;
+  }
+
+  const days = weather.daily
+      .filter((day) => day && typeof day === "object")
+      .sort(compareWeatherDays)
+      .map(pickWeatherDay)
+      .filter((day) => Object.keys(day).length > 0)
+      .slice(0, MAX_WEATHER_DAYS);
+
+  return days.length > 0 ? days : undefined;
+};
+
+const readCommentCount = (value) =>
+  isFiniteNumber(value) && value > 0 ? Math.floor(value) : 0;
+
+// buildPublicTrip 이 조건에 따라 넣거나 빼는 키. 기존 문서를 갱신할 때 새 스냅샷에 없으면 지운다.
+export const SNAPSHOT_OPTIONAL_FIELDS = [
+  "month",
+  "season",
+  "nights",
+  "nightsBucket",
+  "campSpotName",
+  "locationName",
+  "campSpotId",
+  "weather",
+];
+
+/**
+ * 스냅샷 쓰기 계획(DM-39). Firestore 값(serverTimestamp·delete)은 호출부가 붙인다.
+ * - 기존 문서 없음 → set. sharedAt 을 쓰고, 남아 있던 댓글 수(restoredCommentCount)를 복원한다.
+ * - 기존 문서 있음 → update. 함수만 쓰는 hidden·commentCount 와 sharedAt 은 싣지 않는다 —
+ *   읽기~커밋 사이의 댓글 수 증감·운영자 숨김을 덮어쓰지 않고, 최근 공유순이 흔들리지 않게.
+ *   새 스냅샷에 없는 옵셔널 키는 deleteFields 로 지운다. sharedAt 이 없는 옛 문서만 채운다.
+ * 반환: {mode: "set"|"update", data, deleteFields, setSharedAt}.
+ */
+export const planSnapshotWrite = ({trip, existing, restoredCommentCount}) => {
+  if (!existing) {
+    const data = {...trip};
+    const commentCount = readCommentCount(restoredCommentCount);
+
+    if (commentCount > 0) {
+      data.commentCount = commentCount;
+    }
+
+    return {mode: "set", data, deleteFields: [], setSharedAt: true};
+  }
+
+  const data = {...trip};
+
+  delete data.hidden;
+  delete data.commentCount;
+  delete data.sharedAt;
+
+  return {
+    mode: "update",
+    data,
+    deleteFields: SNAPSHOT_OPTIONAL_FIELDS.filter((field) =>
+      !(field in data) && Object.prototype.hasOwnProperty.call(existing, field)),
+    setSharedAt: existing.sharedAt === undefined || existing.sharedAt === null,
+  };
 };
 
 // trips: [{gearCount, excluded, hidden}] — 소유자의 배낭별 요약(TX-3, DM-39).
@@ -369,7 +546,8 @@ const pickFields = (data, fields) =>
     return result;
   }, {});
 
-// 기존 문서와 새 스냅샷의 내용이 같은지(sharedAt·hidden 제외). 같으면 다시 쓰지 않는다.
+// 기존 문서와 새 스냅샷의 내용이 같은지. 함수 소유 필드(sharedAt·hidden·commentCount)는 비교하지 않는다 —
+// 새 스냅샷에는 없고, 갱신 쓰기도 이 필드를 건드리지 않는다(planSnapshotWrite). 같으면 다시 쓰지 않는다.
 export const isSnapshotUnchanged = (existing, next) => {
   if (!existing) {
     return false;
@@ -380,6 +558,7 @@ export const isSnapshotUnchanged = (existing, next) => {
 
     delete rest.sharedAt;
     delete rest.hidden;
+    delete rest.commentCount;
 
     return rest;
   };
@@ -402,6 +581,13 @@ export const hasRelevantBagChange = (before, after) => {
   }
 
   if (readCampSpotId(before) !== readCampSpotId(after)) {
+    return true;
+  }
+
+  // 여행지 이름·끝난 여행 날씨(버전 2 범위). 예정 여행의 예보 갱신은 무시된다.
+  if (readLocationName(before) !== readLocationName(after) ||
+    !isSameValue(buildTripWeather(before.weather),
+        buildTripWeather(after.weather))) {
     return true;
   }
 
