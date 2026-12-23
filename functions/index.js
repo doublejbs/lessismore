@@ -44,6 +44,8 @@ import {
   onTripExchangeUserDeleted,
 } from "./tripExchange.js";
 import {onTripExchangeCommentWritten} from "./tripExchangeComments.js";
+import {translateContent} from "./contentTranslation.js";
+import {searchPlaces} from "./placeSearch.js";
 import {rotateFeedContent} from "./feedRotation.js";
 import {sendWeekendBriefing} from "./weekendBriefing.js";
 import {
@@ -189,6 +191,8 @@ export {
   onTripExchangeNicknameChanged,
   onTripExchangeUserDeleted,
   onTripExchangeCommentWritten,
+  translateContent,
+  searchPlaces,
   revenuecatWebhook,
   onSubscriptionUserDeleted,
   rotateFeedContent,

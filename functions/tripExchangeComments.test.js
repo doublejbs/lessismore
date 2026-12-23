@@ -164,10 +164,20 @@ test("shouldNotifyTripComment: published 댓글 + 숨기지 않은 공유 사본
   }), false);
 });
 
-test("isTripCommentTokenEnabled: communityEnabled 가 false 인 토큰만 끈 것", () => {
+test("isTripCommentTokenEnabled: tripCommentEnabled 가 없으면 communityEnabled 가 false 인 토큰만 끈 것", () => {
   assert.equal(isTripCommentTokenEnabled({communityEnabled: false}), false);
   assert.equal(isTripCommentTokenEnabled({communityEnabled: true}), true);
   assert.equal(isTripCommentTokenEnabled({}), true);
+  assert.equal(isTripCommentTokenEnabled({tripCommentEnabled: null, communityEnabled: false}), false);
+  assert.equal(isTripCommentTokenEnabled({tripCommentEnabled: "false"}), true);
+});
+
+test("isTripCommentTokenEnabled: tripCommentEnabled 가 boolean 이면 communityEnabled 보다 먼저", () => {
+  // 해외판 토큰: 커뮤니티는 false, 여행 댓글은 받는다.
+  assert.equal(isTripCommentTokenEnabled({tripCommentEnabled: true, communityEnabled: false}), true);
+  assert.equal(isTripCommentTokenEnabled({tripCommentEnabled: false, communityEnabled: true}), false);
+  assert.equal(isTripCommentTokenEnabled({tripCommentEnabled: false}), false);
+  assert.equal(isTripCommentTokenEnabled({tripCommentEnabled: true}), true);
 });
 
 // --- 문구 ---
@@ -236,6 +246,30 @@ test("composeTripCommentPush: 빈 이름 대체, 다른 언어", () => {
   assert.equal(typeof ja.title, "string");
   assert.ok(ja.title.length > 0);
   assert.match(ja.body, /c$/);
+});
+
+test("buildTripCommentPushMessage: 토큰 locale 별로 ko·en·ja 문구가 나간다", () => {
+  const bodyOf = (locale, isReply) => buildTripCommentPushMessage({
+    token: `tok-${locale}`,
+    locale,
+    bagId: "b1",
+    commentId: "c1",
+    tripName: "雲取山",
+    authorName: "Kim",
+    body: "hi",
+    isReply,
+  }).notification.body;
+
+  assert.deepEqual(["ko", "en", "ja"].map((locale) => bodyOf(locale, false)), [
+    "Kim님이 질문을 남겼어요: hi",
+    "Kim asked a question: hi",
+    "Kimさんが質問しました: hi",
+  ]);
+  assert.deepEqual(["ko", "en", "ja"].map((locale) => bodyOf(locale, true)), [
+    "Kim님이 답글을 남겼어요: hi",
+    "Kim replied: hi",
+    "Kimさんが返信しました: hi",
+  ]);
 });
 
 test("buildTripCommentPushMessage: data 는 문자열만(type·bagId·commentId·route), 본문은 넣지 않는다", () => {

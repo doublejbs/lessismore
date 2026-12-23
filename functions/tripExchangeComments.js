@@ -8,8 +8,8 @@ import {dedupeTokenDocs} from "./weekendBriefing.js";
 // 이 파일은 commentCount 와 알림(NT-14 문법)을 맡는다.
 //
 // 알림 발송은 커뮤니티 댓글 알림(feature/community-comment-push 브랜치 communityPush.js·community.js
-// onCommunityCommentCreated)과 같은 규칙을 쓴다 — 토큰 위치 users/{uid}/push-tokens, communityEnabled
-// 토글, 차단(users/{uid}/blocked-users/{작성자}), locale 별 문구, 실패 토큰 정리, 이벤트 id 선점.
+// onCommunityCommentCreated)과 같은 규칙을 쓴다 — 토큰 위치 users/{uid}/push-tokens, 수신
+// 토글(여기서는 tripCommentEnabled, 없으면 communityEnabled), 차단(users/{uid}/blocked-users/{작성자}), locale 별 문구, 실패 토큰 정리, 이벤트 id 선점.
 // 그 브랜치와 충돌하지 않게 헬퍼는 이 파일에 복제한다(community.js 는 건드리지 않는다).
 //
 // 댓글 작성자 탈퇴(CM-12)는 커뮤니티 onCommunityUserDeleted 가 collectionGroup("comments")
@@ -209,9 +209,16 @@ export const shouldNotifyTripComment = ({comment, trip}) =>
   trip.hidden !== true &&
   toUid(comment.authorId) !== "";
 
-// communityEnabled 가 false 인 토큰만 끈 것으로 본다(커뮤니티 알림 토글 NT-6 을 따른다).
-export const isTripCommentTokenEnabled = (tokenData) =>
-  !tokenData || tokenData.communityEnabled !== false;
+// tripCommentEnabled 가 boolean 이면 그 값을 따른다(DM-34). 2026-12-23 이전
+// 해외판 앱은 communityEnabled 를 항상 false 로 썼지만 여행 댓글은 받으므로 이 값이 먼저다.
+// 없으면(이전 앱 버전 토큰) communityEnabled 가 false 인 토큰만 끈 것으로 본다.
+export const isTripCommentTokenEnabled = (tokenData) => {
+  if (tokenData && typeof tokenData.tripCommentEnabled === "boolean") {
+    return tokenData.tripCommentEnabled;
+  }
+
+  return !tokenData || tokenData.communityEnabled !== false;
+};
 
 // 토큰 문서 locale 에서 문구 언어를 고른다. `en-US` 는 앞 언어 코드로, 모르면 ko.
 export const pickLocale = (locale) => {
@@ -410,7 +417,7 @@ const loadBlockedByUid = async (recipients, commenterUid) => {
   return new Map(entries);
 };
 
-// 받는 사람들의 communityEnabled != false 토큰. 같은 token 값은 하나만 남긴다.
+// 받는 사람들의 여행 댓글 알림이 켜진 토큰(isTripCommentTokenEnabled). 같은 token 값은 하나만 남긴다.
 const loadRecipientTokens = async (recipients) => {
   const db = getDb();
   const snapshots = await Promise.all(recipients.map((uid) =>
