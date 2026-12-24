@@ -36,6 +36,8 @@ import {onBagDeleted} from "./bagCleanup.js";
 import {groupInviteHtml} from "./groupInviteHtml.js";
 import {campSpotPages} from "./campSpotPages.js";
 import {tripPages} from "./tripPages.js";
+import {gearPages} from "./gearPages.js";
+import {gearCatalogSnapshot} from "./gearCatalogSnapshot.js";
 import {
   onTripExchangeBagWritten,
   onTripExchangeGearWritten,
@@ -186,6 +188,8 @@ export {
   groupInviteHtml,
   campSpotPages,
   tripPages,
+  gearPages,
+  gearCatalogSnapshot,
   onTripExchangeBagWritten,
   onTripExchangeGearWritten,
   onTripExchangeConsentWritten,

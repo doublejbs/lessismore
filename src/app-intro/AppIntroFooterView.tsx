@@ -38,6 +38,19 @@ const AppIntroFooterView: FC = () => {
           <Link className='app-intro-footer-policy' to='/privacy'>
             개인정보 처리방침
           </Link>
+          {/* 서버·정적 페이지라 SPA 라우터가 아닌 일반 링크로 연다. */}
+          <a className='app-intro-footer-policy' href='/faq/'>
+            자주 묻는 질문
+          </a>
+          <a className='app-intro-footer-policy' href='/gear'>
+            장비 무게 찾기
+          </a>
+          <a className='app-intro-footer-policy' href='/en/' lang='en'>
+            English
+          </a>
+          <a className='app-intro-footer-policy' href='/ja/' lang='ja'>
+            日本語
+          </a>
           <p className='app-intro-footer-copyright'>© {currentYear} useless</p>
         </div>
       </div>

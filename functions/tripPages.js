@@ -21,6 +21,7 @@ import {
   getTripGearPath,
   getTripPath,
 } from "./tripSitemap.js";
+import {withTimeout} from "./asyncLoader.js";
 import {readWeight} from "./tripExchangeSnapshot.js";
 
 // 여행 둘러보기 웹 공개 페이지(앱 레포 specs/TripExchange.md TX-10·TX-11).
@@ -63,7 +64,7 @@ const STATIC_ROOT_ID = "trip-page-static";
 
 // 앱 레포 model/gear/GearCategoryGroups.ts(DataModel.md DM-4)와 같은 그룹 매핑.
 // 웹 src/gear/GearCategoryGroups.ts 는 headlamp·cookware·furniture_etc 가 빠진 옛 사본이라 앱 쪽을 따른다.
-const CATEGORY_GROUPS = [
+export const CATEGORY_GROUPS = [
   {key: "tent", label: "텐트",
     members: ["tent", "tarp", "shelter", "tent_acc"]},
   {key: "sleeping_bag", label: "침낭", members: ["sleeping_bag"]},
@@ -346,7 +347,7 @@ export const getGearDisplayName = (gear) =>
 export const getGearBrand = (gear) =>
   readString(gear && gear.companyKorean) || readString(gear && gear.company);
 
-const getCategoryGroup = (category) =>
+export const getCategoryGroup = (category) =>
   CATEGORY_GROUPS.find((group) => group.members.includes(category)) || ETC_GROUP;
 
 export const getCategoryLabel = (category) => {
@@ -682,18 +683,6 @@ export const buildGearResponse = ({template, id, gearResult}) => {
 };
 
 // --- Firestore ---
-
-const withTimeout = (promise, timeoutMs, label) => {
-  let timer;
-  const timeout = new Promise((_resolve, reject) => {
-    timer = setTimeout(
-        () => reject(new Error(`${label} timed out`)),
-        timeoutMs,
-    );
-  });
-
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-};
 
 const readTrip = async (id) => {
   try {

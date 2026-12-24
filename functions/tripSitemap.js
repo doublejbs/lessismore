@@ -1,5 +1,6 @@
 import admin from "firebase-admin";
 import {logger} from "firebase-functions";
+import {createTtlCache, withTimeout} from "./asyncLoader.js";
 
 // 여행 둘러보기 공개 페이지 경로와 사이트맵 항목(앱 레포 specs/TripExchange.md TX-11).
 // campSpotPages(사이트맵)와 tripPages(페이지)가 함께 쓴다 — 서로 import 하지 않게 따로 둔다.
@@ -89,52 +90,6 @@ export const buildTripSitemapEntries = (trips, maxEntries = MAX_SITEMAP_URLS) =>
       .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 
   return [...tripEntries, ...gearEntries].slice(0, Math.max(0, maxEntries));
-};
-
-// 인스턴스 메모리 TTL 캐시 — 동시 요청은 한 번만 읽는다. 실패는 캐시하지 않는다.
-// (campSpotPages.createCachedLoader 와 같은 동작. campSpotPages 가 이 파일을 import 하므로
-// 순환 import 를 피하려고 따로 둔다.)
-export const createTtlCache = ({load, ttlMs, now = () => Date.now()}) => {
-  let cache = {hasValue: false, value: null, fetchedAt: 0};
-  let pending = null;
-
-  return () => {
-    if (cache.hasValue && now() - cache.fetchedAt < ttlMs) {
-      return Promise.resolve(cache.value);
-    }
-
-    if (pending) {
-      return pending;
-    }
-
-    pending = load().then(
-        (value) => {
-          cache = {hasValue: true, value, fetchedAt: now()};
-          pending = null;
-
-          return value;
-        },
-        (error) => {
-          pending = null;
-
-          throw error;
-        },
-    );
-
-    return pending;
-  };
-};
-
-const withTimeout = (promise, timeoutMs, label) => {
-  let timer;
-  const timeout = new Promise((_resolve, reject) => {
-    timer = setTimeout(
-        () => reject(new Error(`${label} timed out`)),
-        timeoutMs,
-    );
-  });
-
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 };
 
 // 최근 공유순 최대 MAX_SITEMAP_URLS 개만 읽는다(상한을 넘는 여행은 어차피 넣을 수 없다).
