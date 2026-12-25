@@ -43,6 +43,7 @@ import {
   prepareTemplate,
   readProductUrl,
   readVariants,
+  selectVisibleTrips,
   serializeJsonLd,
   summarizeRatings,
 } from "./gearPages.js";
@@ -792,6 +793,11 @@ test("제품 읽기: 같은 제품은 한 번만 읽고, 실패는 캐시하지 
 
       return [{ratingSum: 5, ratingCount: 1}];
     },
+    readProductTrips: async (ids) => {
+      assert.deepEqual(ids, ["d0"]);
+
+      return [{id: "t1", data: {name: "설악산", totalWeight: 5400, nights: 1}}];
+    },
     now: () => clock,
   });
 
@@ -929,4 +935,98 @@ test("요청 처리: 404·405·503 과 캐시", async () => {
 
   assert.deepEqual([partial.status, partial.cache], [200, SHORT_CACHE]);
   assert.match(partial.body, /content="index, follow"/);
+});
+
+test("selectVisibleTrips: 중복 제거·숨김 제외·최신 공유순 최대 6개", () => {
+  const trips = [
+    {id: "t1", data: {sharedAt: {seconds: 100}}},
+    {id: "t1", data: {sharedAt: {seconds: 999}}},
+    {id: "hidden", data: {hidden: true, sharedAt: {seconds: 500}}},
+    {id: "t2", data: {sharedAt: "2026-12-20T00:00:00Z"}},
+    {id: "t3", data: {sharedAt: {toMillis: () => 200000}}},
+    {id: "t4", data: {sharedAt: {seconds: 300}}},
+    {id: "t5", data: {sharedAt: {seconds: 400}}},
+    {id: "t6", data: {sharedAt: {seconds: 500}}},
+    {id: "t7", data: {sharedAt: {seconds: 600}}},
+  ];
+  const selected = selectVisibleTrips(trips);
+
+  assert.deepEqual(selected.map((trip) => trip.id),
+      ["t2", "t7", "t6", "t5", "t4", "t3"]);
+});
+
+test("제품 페이지: 공개 여행 섹션(한·영·일, 이스케이프, 실패 시 짧게 캐시)", () => {
+  const gears = [makeGear()];
+  const trips = [{
+    id: "trip:1",
+    data: {
+      name: "<지리산>",
+      locationName: "세석평전",
+      totalWeight: 5400.4,
+      nights: 1,
+    },
+  }];
+  const ko = buildProduct(gears, {
+    language: GearLanguage.KOREAN,
+    result: {trips},
+  });
+
+  assert.equal(ko.cacheControl, HTML_CACHE);
+  assert.match(ko.html, /이 장비를 챙긴 공개 여행/);
+  assert.match(ko.html, /href="\/trips\/trip%3A1"/);
+  assert.match(ko.html, /&lt;지리산&gt;/);
+  assert.match(ko.html, /5,400g · 1박 · 세석평전/);
+
+  const en = buildProduct(gears, {
+    language: GearLanguage.ENGLISH,
+    result: {trips},
+  });
+
+  assert.match(en.html, /Public trips with this gear/);
+  assert.match(en.html, /5,400g · 1 night · 세석평전/);
+
+  const ja = buildProduct(gears, {
+    language: GearLanguage.JAPANESE,
+    result: {trips},
+  });
+
+  assert.match(ja.html, /このギアを使った公開トリップ/);
+  assert.match(ja.html, /5,400g · 1泊 · 세석평전/);
+
+  // 공개 여행 읽기 실패는 섹션만 빼고 짧게 캐시한다.
+  const failed = buildProduct(gears, {
+    language: GearLanguage.KOREAN,
+    result: {trips: null},
+  });
+
+  assert.equal(failed.cacheControl, SHORT_CACHE);
+  assert.doesNotMatch(failed.html, /이 장비를 챙긴 공개 여행/);
+});
+
+test("createProductReader: 공개 여행 읽기 실패는 캐시하지 않는다", async () => {
+  let tripsCalls = 0;
+  let shouldFail = true;
+  const read = createProductReader({
+    readProductVariants: async (key) => toDocs([makeGear({groupId: key})]),
+    readProductRatings: async () => [],
+    readProductTrips: async () => {
+      tripsCalls += 1;
+
+      if (shouldFail) {
+        throw new Error("trips down");
+      }
+
+      return [{id: "t1", data: {name: "설악산"}}];
+    },
+  });
+
+  const first = await read("nemo_hornet");
+
+  assert.equal(first.trips, null);
+  shouldFail = false;
+
+  const second = await read("nemo_hornet");
+
+  assert.equal(second.trips.length, 1);
+  assert.equal(tripsCalls, 2);
 });

@@ -17,6 +17,7 @@ import {
   truncateDescription,
 } from "./campSpotPages.js";
 import {CATEGORY_GROUPS, getCategoryGroup} from "./tripPages.js";
+import {getTripPath} from "./tripSitemap.js";
 import {createLruCache, withTimeout} from "./asyncLoader.js";
 import {
   GEAR_SITEMAP_CACHE_CONTROL,
@@ -90,10 +91,16 @@ const SITE_SUFFIX = " | useless";
 const STATIC_ROOT_ID = "gear-page-static";
 
 const COMMENT_COLLECTION = "gear-comments";
+const PUBLIC_TRIP_COLLECTION = "public-trips";
 const RELATED_LIMIT = 12;
+const PUBLIC_TRIPS_LIMIT = 6;
+const PUBLIC_TRIPS_QUERY_LIMIT = 20;
 const MAX_BRAND_PRODUCTS = 500;
-// Firestore `in` 조건의 값 개수 상한.
+// Firestore `in` / `array-contains-any` 조건의 값 개수 상한.
 const IN_QUERY_LIMIT = 30;
+// 공개 여행은 목록에 쓰는 공개 요약 필드만 읽는다(날짜·좌표 없음).
+const PUBLIC_TRIP_FIELDS = ["name", "locationName", "campSpotName",
+  "totalWeight", "nights", "month", "hidden", "sharedAt"];
 
 // 이미지·쿠팡 주소·사용자 정보는 처음부터 읽지 않는다(GP-1).
 const PRODUCT_FIELDS = ["name", "nameKorean", "nameJapanese", "company",
@@ -486,7 +493,35 @@ const renderProductList = (products, language) =>
       getFineCategoryLabel(product.category, product.groupKey, language),
   )).join("")}</ul>`;
 
-const renderProductBody = ({product, variants, related, rating, language,
+const renderTripsSection = (trips, language) => {
+  if (!Array.isArray(trips) || trips.length === 0) {
+    return "";
+  }
+
+  const text = GEAR_TEXT[language];
+  const rows = trips.map((trip) => {
+    const data = trip.data || {};
+    const title = readString(data.name) || text.tripFallbackName;
+    const weight = typeof data.totalWeight === "number" &&
+        Number.isFinite(data.totalWeight) && data.totalWeight > 0 ?
+      `${formatNumber(Math.round(data.totalWeight))}g` :
+      "";
+    const nights = typeof data.nights === "number" &&
+        Number.isFinite(data.nights) && data.nights >= 0 ?
+      text.tripNights(Math.round(data.nights)) :
+      "";
+    const place = readString(data.locationName) || readString(data.campSpotName);
+    const meta = [weight, nights, place].filter((piece) => piece.length > 0).join(" · ");
+
+    return renderRow(getTripPath(trip.id), title, meta);
+  }).join("");
+
+  return `<section class="gp-section">` +
+    `<h2 class="gp-section-title">${escapeHtml(text.trips)}</h2>` +
+    `<ul class="gp-list">${rows}</ul></section>`;
+};
+
+const renderProductBody = ({product, variants, trips, related, rating, language,
   languages, lead, categoryLabel, company}) => {
   const text = GEAR_TEXT[language];
   const getPath = (entry) => getGearPath(entry, product.key);
@@ -537,6 +572,7 @@ const renderProductBody = ({product, variants, related, rating, language,
         `</tbody></table></section>` :
         "") +
       `</article>${renderInstall(language)}` +
+      renderTripsSection(trips, language) +
       (related.length > 0 ?
         `<section class="gp-section"><h2 class="gp-section-title">` +
         `${escapeHtml(text.related(product.brand,
@@ -655,8 +691,9 @@ const resolveIndexing = (catalog, key, variants) => {
   } : {canonicalKey: key, languages: entry.languages};
 };
 
-// result = {documents: [{id, data}], ratings: [집계]|null, error}. catalog 는 카탈로그 요약(없으면 null).
-// ratings·catalog 가 null 이면 읽기 실패 — 그 부분만 빼고 짧게 캐시한다.
+// result = {documents: [{id, data}], ratings: [집계]|null, trips: [{id, data}]|null, error}.
+// catalog 는 카탈로그 요약(없으면 null).
+// ratings·trips·catalog 가 null 이면 읽기 실패 — 그 부분만 빼고 짧게 캐시한다.
 export const buildProductResponse = ({template, language, key, result, catalog}) => {
   if (result.error) {
     return buildGearReadErrorResponse(template, language);
@@ -690,7 +727,7 @@ export const buildProductResponse = ({template, language, key, result, catalog})
   return buildPageResponse({
     template,
     language,
-    isPartial: catalog === null || result.ratings === null,
+    isPartial: catalog === null || result.ratings === null || result.trips === null,
     meta: {
       title: `${text.productTitle(fullName)}${SITE_SUFFIX}`,
       description,
@@ -707,6 +744,7 @@ export const buildProductResponse = ({template, language, key, result, catalog})
     bodyHtml: renderProductBody({
       product,
       variants,
+      trips: Array.isArray(result.trips) ? result.trips : [],
       related,
       rating,
       language,
@@ -903,11 +941,70 @@ const readRatings = async (ids) => {
     snapshot.docs.map((document) => document.data()));
 };
 
-// 제품 읽기(변형 최대 60건 + 별점 집계). 같은 제품은 언어·쿼리가 달라도 10분 동안 다시 읽지 않는다.
+const toSharedAtMs = (value) => {
+  if (!value) {
+    return 0;
+  }
+
+  if (typeof value.toMillis === "function") {
+    return value.toMillis();
+  }
+
+  if (typeof value.seconds === "number") {
+    return value.seconds * 1000;
+  }
+
+  const parsed = Date.parse(String(value));
+
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+// 변형 id 목록 중 하나라도 gearIds 에 있는 공개 여행(중복 제거·숨김 제외·최신 공유순).
+export const selectVisibleTrips = (documents) => {
+  const unique = new Map();
+
+  documents.forEach((document) => {
+    if (!document || !document.id || unique.has(document.id)) {
+      return;
+    }
+
+    if (document.data && document.data.hidden === true) {
+      return;
+    }
+
+    unique.set(document.id, document);
+  });
+
+  return [...unique.values()]
+      .sort((a, b) =>
+        toSharedAtMs(b.data && b.data.sharedAt) -
+        toSharedAtMs(a.data && a.data.sharedAt))
+      .slice(0, PUBLIC_TRIPS_LIMIT);
+};
+
+const readTrips = async (ids) => {
+  const chunks = [];
+
+  for (let index = 0; index < ids.length; index += IN_QUERY_LIMIT) {
+    chunks.push(ids.slice(index, index + IN_QUERY_LIMIT));
+  }
+
+  const snapshots = await Promise.all(chunks.map((chunk) =>
+    getCollection(PUBLIC_TRIP_COLLECTION)
+        .where("gearIds", "array-contains-any", chunk)
+        .select(...PUBLIC_TRIP_FIELDS)
+        .limit(PUBLIC_TRIPS_QUERY_LIMIT)
+        .get()));
+
+  return selectVisibleTrips(snapshots.flatMap(toDocuments));
+};
+
+// 제품 읽기(변형 최대 60건 + 별점 집계 + 공개 여행). 같은 제품은 언어·쿼리가 달라도 10분 동안 다시 읽지 않는다.
 // 실패는 캐시하지 않는다. 동시 요청은 읽기 하나를 나눠 쓴다.
 export const createProductReader = ({
   readProductVariants = readVariants,
   readProductRatings = readRatings,
+  readProductTrips = readTrips,
   now = () => Date.now(),
 } = {}) => {
   const cache = createLruCache({
@@ -928,6 +1025,18 @@ export const createProductReader = ({
     }
   };
 
+  // 공개 여행은 실패해도 페이지를 막지 않는다.
+  const readOptionalTrips = async (key, ids) => {
+    try {
+      return await withTimeout(
+          readProductTrips(ids), RATINGS_READ_TIMEOUT_MS, "public trips read");
+    } catch (error) {
+      logger.warn("gearPages public trips read failed", {key, error: error.message});
+
+      return null;
+    }
+  };
+
   const read = async (key) => {
     try {
       const documents = await withTimeout(
@@ -936,17 +1045,20 @@ export const createProductReader = ({
 
       // 없는 제품이거나 제품 페이지로 넘길 변형 id 면 더 읽지 않는다.
       if (usable.length === 0 || getProductKey(usable[0]) !== key) {
-        return {documents, ratings: [], error: null};
+        return {documents, ratings: [], trips: [], error: null};
       }
 
-      const ratings =
-        await readOptionalRatings(key, usable.map((document) => document.id));
+      const ids = usable.map((document) => document.id);
+      const [ratings, trips] = await Promise.all([
+        readOptionalRatings(key, ids),
+        readOptionalTrips(key, ids),
+      ]);
 
-      return {documents, ratings, error: null};
+      return {documents, ratings, trips, error: null};
     } catch (error) {
       logger.warn("gearPages product read failed", {key, error: error.message});
 
-      return {documents: [], ratings: [], error};
+      return {documents: [], ratings: [], trips: [], error};
     }
   };
 
@@ -963,7 +1075,8 @@ export const createProductReader = ({
 
     const result = await pending;
 
-    if ((result.error || result.ratings === null) && cache.get(key) === pending) {
+    if ((result.error || result.ratings === null || result.trips === null) &&
+        cache.get(key) === pending) {
       cache.remove(key);
     }
 
