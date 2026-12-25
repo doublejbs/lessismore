@@ -35,6 +35,20 @@ import {
 import {onBagDeleted} from "./bagCleanup.js";
 import {groupInviteHtml} from "./groupInviteHtml.js";
 import {campSpotPages} from "./campSpotPages.js";
+import {tripPages} from "./tripPages.js";
+import {gearPages} from "./gearPages.js";
+import {gearCatalogSnapshot} from "./gearCatalogSnapshot.js";
+import {
+  onTripExchangeBagWritten,
+  onTripExchangeGearWritten,
+  onTripExchangeConsentWritten,
+  onTripExchangeNicknameChanged,
+  onTripExchangeUserDeleted,
+} from "./tripExchange.js";
+import {onTripExchangeCommentWritten} from "./tripExchangeComments.js";
+import {translateContent} from "./contentTranslation.js";
+import {searchPlaces} from "./placeSearch.js";
+import {userCount} from "./userCount.js";
 import {rotateFeedContent} from "./feedRotation.js";
 import {sendWeekendBriefing} from "./weekendBriefing.js";
 import {
@@ -173,6 +187,18 @@ export {
   onBagDeleted,
   groupInviteHtml,
   campSpotPages,
+  tripPages,
+  gearPages,
+  gearCatalogSnapshot,
+  onTripExchangeBagWritten,
+  onTripExchangeGearWritten,
+  onTripExchangeConsentWritten,
+  onTripExchangeNicknameChanged,
+  onTripExchangeUserDeleted,
+  onTripExchangeCommentWritten,
+  translateContent,
+  searchPlaces,
+  userCount,
   revenuecatWebhook,
   onSubscriptionUserDeleted,
   rotateFeedContent,

@@ -6,6 +6,17 @@
       "**/.*",
       "**/node_modules/**"
     ],
+    "headers": [
+      {
+        "source": "/",
+        "headers": [
+          {
+            "key": "Link",
+            "value": "<https://lessismore-7e070.web.app/>; rel=\"canonical\", <https://lessismore-7e070.web.app/>; rel=\"alternate\"; hreflang=\"ko\", <https://lessismore-7e070.web.app/en/>; rel=\"alternate\"; hreflang=\"en\", <https://lessismore-7e070.web.app/ja/>; rel=\"alternate\"; hreflang=\"ja\", <https://lessismore-7e070.web.app/>; rel=\"alternate\"; hreflang=\"x-default\""
+          }
+        ]
+      }
+    ],
     "rewrites": [
       {
         "source": "/group/**",
@@ -39,6 +50,76 @@
         "source": "/sitemap.xml",
         "function": {
           "functionId": "campSpotPages",
+          "region": "asia-northeast3"
+        }
+      },
+      {
+        "source": "/trips/**",
+        "function": {
+          "functionId": "tripPages",
+          "region": "asia-northeast3"
+        }
+      },
+      {
+        "source": "/api/user-count",
+        "function": {
+          "functionId": "userCount",
+          "region": "asia-northeast3"
+        }
+      },
+      {
+        "source": "/sitemap-pages.xml",
+        "function": {
+          "functionId": "campSpotPages",
+          "region": "asia-northeast3"
+        }
+      },
+      {
+        "source": "/sitemap-gear-*.xml",
+        "function": {
+          "functionId": "gearPages",
+          "region": "asia-northeast3"
+        }
+      },
+      {
+        "source": "/gear",
+        "function": {
+          "functionId": "gearPages",
+          "region": "asia-northeast3"
+        }
+      },
+      {
+        "source": "/gear/**",
+        "function": {
+          "functionId": "gearPages",
+          "region": "asia-northeast3"
+        }
+      },
+      {
+        "source": "/en/gear",
+        "function": {
+          "functionId": "gearPages",
+          "region": "asia-northeast3"
+        }
+      },
+      {
+        "source": "/en/gear/**",
+        "function": {
+          "functionId": "gearPages",
+          "region": "asia-northeast3"
+        }
+      },
+      {
+        "source": "/ja/gear",
+        "function": {
+          "functionId": "gearPages",
+          "region": "asia-northeast3"
+        }
+      },
+      {
+        "source": "/ja/gear/**",
+        "function": {
+          "functionId": "gearPages",
           "region": "asia-northeast3"
         }
       },

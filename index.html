@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="kr">
+<html lang="ko">
   <head>
     <meta charset="UTF-8" />
     <link rel="manifest" href="/manifest.json" />
@@ -17,30 +17,37 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta
       name="description"
-      content="Manage your backpacking gears and pack your trip. Manage weight of your pack and leave useless weight behind."
+      content="useless는 iPhone과 Android에서 쓰는 백패킹·캠핑 장비 관리 앱입니다. 5만 개 이상의 장비를 검색해 담고, 여행별 장비 목록으로 배낭 무게를 자동으로 합산하세요."
     />
     <meta name="robots" content="index, follow" />
 
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://lessismore-7e070.web.app/" />
-    <meta property="og:title" content="USELESS - 백패킹 장비 관리" />
-    <meta property="og:description" content="백패킹 장비를 관리하고 무게를 줄여보세요." />
-    <meta property="og:image" content="https://lessismore-7e070.web.app/logo.JPG" />
+    <meta property="og:title" content="useless - 백패킹·캠핑 장비 관리, 배낭 무게 계산" />
+    <meta property="og:description" content="useless는 iPhone과 Android에서 쓰는 백패킹·캠핑 장비 관리 앱입니다. 5만 개 이상의 장비를 검색해 담고, 여행별 장비 목록으로 배낭 무게를 자동으로 합산하세요." />
+    <meta property="og:image" content="https://lessismore-7e070.web.app/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
     <meta property="og:site_name" content="USELESS" />
 
     <!-- Twitter -->
     <meta property="twitter:card" content="summary_large_image" />
     <meta property="twitter:url" content="https://lessismore-7e070.web.app/" />
-    <meta property="twitter:title" content="USELESS - 백패킹 장비 관리" />
-    <meta property="twitter:description" content="백패킹 장비를 관리하고 무게를 줄여보세요." />
-    <meta property="twitter:image" content="https://lessismore-7e070.web.app/logo.JPG" />
+    <meta property="twitter:title" content="useless - 백패킹·캠핑 장비 관리, 배낭 무게 계산" />
+    <meta property="twitter:description" content="useless는 iPhone과 Android에서 쓰는 백패킹·캠핑 장비 관리 앱입니다. 5만 개 이상의 장비를 검색해 담고, 여행별 장비 목록으로 배낭 무게를 자동으로 합산하세요." />
+    <meta property="twitter:image" content="https://lessismore-7e070.web.app/og-image.png" />
     <meta name="google-adsense-account" content="ca-pub-1953089301592534" />
     <link href="./src/output.css" rel="stylesheet" />
     <link href="./style.css" rel="stylesheet" />
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-NC0J0766BX"></script>
     <script>
+      // /celebrate 는 지표에 넣지 않는다(2026-12-23). gtag 는 이벤트를 보낼 때마다 이 값을 읽으므로
+      // 게터로 둬서 화면 안에서 주소만 바뀌는 이동(SPA)에도 맞춘다.
+      Object.defineProperty(window, 'ga-disable-G-NC0J0766BX', {
+        get: () => /^\/celebrate(\/|$)/.test(window.location.pathname),
+      });
       window.dataLayer = window.dataLayer || [];
       function gtag() {
         dataLayer.push(arguments);
@@ -54,7 +61,44 @@
       src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1953089301592534"
       crossorigin="anonymous"
     ></script>
-    <title>USELESS</title>
+    <title>useless - 백패킹·캠핑 장비 관리, 배낭 무게 계산</title>
+    <!-- home-only:start -->
+    <!-- 홈에만 두는 구조화 데이터. 서버 함수가 이 파일을 템플릿으로 쓸 때 이 구간을 지운다(functions/groupInviteHtml.js). -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://lessismore-7e070.web.app/#app",
+            "name": "useless",
+            "description": "useless는 iPhone과 Android에서 쓰는 백패킹·캠핑 장비 관리 앱입니다.",
+            "url": "https://lessismore-7e070.web.app/",
+            "applicationCategory": "TravelApplication",
+            "operatingSystem": "iOS, Android",
+            "inLanguage": ["ko", "en", "ja"],
+            "image": "https://lessismore-7e070.web.app/appstore.png",
+            "downloadUrl": [
+              "https://apps.apple.com/app/id6751174681",
+              "https://play.google.com/store/apps/details?id=com.doublejbs.useless"
+            ],
+            "sameAs": [
+              "https://apps.apple.com/app/id6751174681",
+              "https://play.google.com/store/apps/details?id=com.doublejbs.useless"
+            ],
+            "publisher": { "@id": "https://lessismore-7e070.web.app/#organization" }
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://lessismore-7e070.web.app/#organization",
+            "name": "useless",
+            "url": "https://lessismore-7e070.web.app/",
+            "logo": "https://lessismore-7e070.web.app/appstore.png"
+          }
+        ]
+      }
+    </script>
+    <!-- home-only:end -->
     <style>
       html {
         font-family:

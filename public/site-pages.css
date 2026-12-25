@@ -1,0 +1,201 @@
+/* 정적 소개·질문 페이지(/en/, /ja/, /faq/ 등) 공용. src/app-intro와 같은 톤의 독립 스타일. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 0 24px;
+  background: #ffffff;
+  color: #000000;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Hiragino Sans', 'Noto Sans JP',
+    'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+  overflow-wrap: break-word;
+}
+
+:lang(ko) {
+  word-break: keep-all;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+dl,
+dd {
+  margin: 0;
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+a:focus-visible {
+  outline: 2px solid #000000;
+  outline-offset: 2px;
+}
+
+header,
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 16px;
+}
+
+header {
+  padding: 8px 0;
+}
+
+.wordmark {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  /* logo.png 안쪽 투명 여백만큼 당겨 본문 왼쪽 선에 맞춘다. */
+  margin-left: -8px;
+}
+
+nav {
+  display: flex;
+  gap: 16px;
+  font-size: 14px;
+}
+
+nav a,
+footer a,
+.links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+nav a {
+  color: #767676;
+  text-decoration: none;
+}
+
+nav a[aria-current] {
+  color: #000000;
+  font-weight: 600;
+}
+
+h1 {
+  margin-top: 40px;
+  font-size: 32px;
+  line-height: 1.25;
+  letter-spacing: -0.6px;
+  text-wrap: balance;
+}
+
+h2 {
+  font-size: 20px;
+  line-height: 1.4;
+  letter-spacing: -0.2px;
+}
+
+h3 {
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.lead {
+  margin-top: 16px;
+  font-size: 18px;
+}
+
+.sub {
+  margin-top: 8px;
+  color: #555555;
+}
+
+section {
+  margin-top: 32px;
+  padding-top: 32px;
+  border-top: 1px solid #ededed;
+}
+
+section > h2 + * {
+  margin-top: 8px;
+}
+
+section > p,
+.features p {
+  color: #555555;
+}
+
+.stores {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.store {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 10px 24px;
+  border-radius: 24px;
+  background: #000000;
+  color: #ffffff;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.features li {
+  margin-top: 20px;
+}
+
+.notes li {
+  margin-top: 8px;
+}
+
+.facts {
+  padding: 8px 16px;
+  border-radius: 12px;
+  background: #f2f2f2;
+}
+
+.facts div {
+  padding: 8px 0;
+}
+
+.facts dt {
+  color: #555555;
+  font-size: 14px;
+}
+
+footer {
+  margin-top: 48px;
+  padding: 16px 0 calc(32px + env(safe-area-inset-bottom));
+  border-top: 1px solid #ededed;
+  color: #555555;
+  font-size: 14px;
+}
+
+@media (min-width: 600px) {
+  .facts div {
+    display: grid;
+    grid-template-columns: 200px 1fr;
+    gap: 16px;
+  }
+}
