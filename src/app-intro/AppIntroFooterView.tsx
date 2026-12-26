@@ -45,6 +45,9 @@ const AppIntroFooterView: FC = () => {
           <a className='app-intro-footer-policy' href='/gear'>
             장비 무게 찾기
           </a>
+          <a className='app-intro-footer-policy' href='/lighterpack-alternative/'>
+            LighterPack 가져오기
+          </a>
           <a className='app-intro-footer-policy' href='/en/' lang='en'>
             English
           </a>

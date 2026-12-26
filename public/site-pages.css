@@ -169,6 +169,14 @@ section > p,
   margin-top: 8px;
 }
 
+.steps {
+  padding-left: 24px;
+}
+
+.steps li {
+  margin-top: 8px;
+}
+
 .facts {
   padding: 8px 16px;
   border-radius: 12px;

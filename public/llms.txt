@@ -6,10 +6,10 @@
 
 - Gear catalog: more than 50,000 items, searchable by brand or product name. Users can also add gear manually, write notes and sort their gear.
 - Pack weight: users make a gear list for each trip, and the app adds up the total weight and shows the share of each category. Lists can be saved as templates.
-- Weight unit: grams only. Ounces and pounds are not supported.
+- Weight unit: grams and kilograms. Ounces and pounds are not supported.
 - LighterPack: a list can be imported by pasting a LighterPack share link.
 - Trip preparation: a weather forecast for the chosen destination and dates, a packing checklist, and a packing reminder the day before departure.
-- Groups: people join through an invite link and can see each other's packs and overlapping gear.
+- Groups: people join through an invite link and can see each other's packs.
 - Sharing: users can browse trips and gear shared by others, comment, and take part in a community. Posts in other languages can be read with AI translation.
 - English and Japanese editions: free, with ads.
 - Korean edition: no ads, with an optional paid subscription called "useless Plus".

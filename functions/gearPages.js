@@ -419,7 +419,8 @@ const renderFooter = (language) => {
 
   return `<footer class="gp-footer"><p>${escapeHtml(text.siteIntro)}</p>` +
     `<div class="gp-footer-links">${link(text.homePath, text.homeLabel)}` +
-    `${link(getGearIndexPath(language), text.allBrands)}</div></footer>`;
+    `${link(getGearIndexPath(language), text.allBrands)}` +
+    `${link(text.lighterPackPath, text.lighterPackLabel)}</div></footer>`;
 };
 
 // 행 전체가 링크다 — 이름만 링크면 누를 높이가 44px 에 못 미친다.

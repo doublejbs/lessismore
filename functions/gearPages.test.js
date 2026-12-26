@@ -312,6 +312,15 @@ test("색인 기준: 한글 발음을 옮긴 영문 이름은 영어 색인에�
     assert.equal(isRomanizedKoreanName({name, nameKorean}), false, name));
 });
 
+test("바닥글: 같은 언어의 LighterPack 소개 페이지로 연결한다", () => {
+  [["ko", ""], ["en", "/en"], ["ja", "/ja"]].forEach(([language, prefix]) => {
+    const {html} = buildProduct([makeGear()], {language});
+    const footer = html.slice(html.indexOf("<footer"));
+
+    assert.ok(footer.includes(`href="${prefix}/lighterpack-alternative/"`), language);
+  });
+});
+
 test("robots·canonical·hreflang 이 색인 기준을 따른다", () => {
   const korean = buildProduct([makeGear({nameJapanese: undefined})]).html;
 
