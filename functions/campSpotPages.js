@@ -102,7 +102,10 @@ const LIST_PATH_PREFIX = "camp-spots";
 const SITEMAP_INDEX_PATH = "sitemap.xml";
 const SITEMAP_PAGES_PATH = "sitemap-pages.xml";
 // public/ 의 정적 소개·질문 페이지(GearPagesSpec GP-6·GP-7).
-const STATIC_PAGE_PATHS = ["/en/", "/ja/", "/faq/", "/en/faq/", "/ja/faq/"];
+const STATIC_PAGE_PATHS = [
+  "/en/", "/ja/", "/faq/", "/en/faq/", "/ja/faq/",
+  "/lighterpack-alternative/", "/en/lighterpack-alternative/", "/ja/lighterpack-alternative/",
+];
 
 const ROOT_DIV_PATTERN = /<div id="root"><\/div>/i;
 

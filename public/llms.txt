@@ -29,6 +29,10 @@
 - [Backpacking campsites in Korea (Korean)](https://lessismore-7e070.web.app/camp-spots): campsite list
 - [Privacy policy (Korean)](https://lessismore-7e070.web.app/privacy)
 
+- [LighterPack 대안 (한국어)](https://lessismore-7e070.web.app/lighterpack-alternative/): LighterPack 목록 가져오기와 장비 관리
+- [LighterPack alternative (English)](https://lessismore-7e070.web.app/en/lighterpack-alternative/): mobile gear management and list import
+- [LighterPackの代替アプリ（日本語）](https://lessismore-7e070.web.app/ja/lighterpack-alternative/): ギア管理とリストの取り込み
+
 ## Download
 
 - [App Store](https://apps.apple.com/app/id6751174681)

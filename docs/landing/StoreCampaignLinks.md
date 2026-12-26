@@ -37,6 +37,7 @@ https://play.google.com/store/apps/details?id=com.doublejbs.useless&referrer=utm
 | 캠페인(`ct`·`utm_campaign`) | 페이지 | 위치(`utm_medium`) | 코드 |
 |---|---|---|---|
 | `app_intro` | 앱 소개 `/`, 정적 소개 `/en/`·`/ja/` | `badge` (머리·히어로·마무리 배지, 정적 소개의 설치 버튼) | `StoreBadgesView`, `public/en/index.html`·`public/ja/index.html`(값 직접 보유) |
+| `lighterpack_landing` | LighterPack 대안 소개 페이지 세 언어 | `badge` | 정적 HTML |
 | `app_install` | `/app-install` (+ 알 수 없는 주소 `*` 폴백) | `redirect` (모바일 즉시 이동·설치 버튼) | `AppInstallView` |
 | `bag_share` | 배낭 공유 `/bag-share/:id` | `banner` | `AndroidAppBannerView` |
 | `camp_share` | 박지 공유 `/camp-share/:id` | `deeplink_fallback`, `banner` | `CampShareView` → `openAppScheme` |
