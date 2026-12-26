@@ -753,7 +753,7 @@ test("변형 조회: groupId 로 찾으면 끝, 없을 때만 문서 id 로 찾�
   assert.equal((await readVariants("nemo_hornet", grouped.collection)).length, 1);
   assert.deepEqual(grouped.calls[0], ["where", "groupId", "==", "nemo_hornet"]);
   assert.deepEqual(grouped.calls.at(-1), ["limit", 60]);
-  assert.doesNotMatch(JSON.stringify(grouped.calls), /imageUrl|coupangUrl|bags/);
+  assert.doesNotMatch(JSON.stringify(grouped.calls), /"imageUrl"|coupangUrl|bags/);
 
   const single = createFakeCollection({byId: makeGear({groupId: ""})});
   const [document] = await readVariants("doc1", single.collection);
@@ -761,8 +761,11 @@ test("변형 조회: groupId 로 찾으면 끝, 없을 때만 문서 id 로 찾�
   assert.deepEqual(single.calls.at(-1), ["doc", "doc1"]);
   assert.equal(document.id, "doc1");
   assert.equal(document.data.weight, 1180);
-  // 단건 읽기에도 이미지·쿠팡 주소·사용자 필드를 남기지 않는다.
-  assert.doesNotMatch(JSON.stringify(document), /SECRET/);
+  // 단건 읽기에도 일반 이미지·쿠팡 주소·사용자 필드를 남기지 않는다(제품 링크 미리보기만 예외, GP-11).
+  const {productImageUrl, ...rest} = document.data;
+
+  assert.equal(productImageUrl, "https://img.example/SECRET-PRODUCT.jpg");
+  assert.doesNotMatch(JSON.stringify(rest), /SECRET/);
 
   assert.deepEqual(await readVariants("none", createFakeCollection({}).collection), []);
 });

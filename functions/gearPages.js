@@ -19,6 +19,7 @@ import {
 import {CATEGORY_GROUPS, getCategoryGroup} from "./tripPages.js";
 import {getTripPath} from "./tripSitemap.js";
 import {createLruCache, withTimeout} from "./asyncLoader.js";
+import {loadProductPreview, readPreviewImageUrl} from "./gearProductPreview.js";
 import {
   GEAR_SITEMAP_CACHE_CONTROL,
   getGearSitemapPaths,
@@ -102,10 +103,10 @@ const IN_QUERY_LIMIT = 30;
 const PUBLIC_TRIP_FIELDS = ["name", "locationName", "campSpotName",
   "totalWeight", "nights", "month", "hidden", "sharedAt"];
 
-// 이미지·쿠팡 주소·사용자 정보는 처음부터 읽지 않는다(GP-1).
+// 제품 링크 미리보기만 읽고 일반 이미지·쿠팡 주소·사용자 정보는 제외한다(GP-1, GP-11).
 const PRODUCT_FIELDS = ["name", "nameKorean", "nameJapanese", "company",
   "companyKorean", "category", "weight", "color", "colorKorean", "size",
-  "sizeKorean", "groupId", "isCustom", "specs", "productUrl"];
+  "sizeKorean", "groupId", "isCustom", "specs", "productUrl", "productImageUrl"];
 
 // 스토어 링크(docs/landing/StoreCampaignLinks.md 형식, 캠페인 gear_page).
 const APP_STORE_URL =
@@ -150,6 +151,9 @@ const GEAR_STYLE = `<style id="gear-page-style">
       #${STATIC_ROOT_ID} .gp-row:hover .gp-name { text-decoration: underline; }
       .gp-row-meta { display: block; font-size: 14px; line-height: 20px; margin-top: 2px; font-variant-numeric: tabular-nums; }
       .gp-more { font-size: 14px; line-height: 20px; margin: 8px 0 0; }
+      #${STATIC_ROOT_ID} .gp-product-preview { display: flex; align-items: center; gap: 12px; min-height: 48px; margin-top: 12px; padding: 8px; background: #F2F2F2; border-radius: 12px; text-decoration: none; }
+      .gp-product-preview img { width: 72px; height: 72px; flex: 0 0 72px; object-fit: cover; border-radius: 8px; }
+      #${STATIC_ROOT_ID} .gp-product-preview:hover span { text-decoration: underline; }
       .gp-stores { display: flex; flex-wrap: wrap; gap: 12px; margin: 24px 0 0; }
       #${STATIC_ROOT_ID} .gp-cta { display: inline-flex; align-items: center; min-height: 48px; padding: 10px 24px; border-radius: 24px; background: #000000; color: #FFFFFF; font-size: 16px; font-weight: 600; text-decoration: none; }
       .gp-footer { margin-top: 48px; padding: 16px 0 32px; border-top: 1px solid #EDEDED; font-size: 14px; line-height: 20px; color: #555555; }
@@ -521,8 +525,19 @@ const renderTripsSection = (trips, language) => {
     `<ul class="gp-list">${rows}</ul></section>`;
 };
 
+const renderProductPreview = (productUrl, imageUrl, label) => {
+  if (!productUrl) {
+    return "";
+  }
+
+  return `<a class="gp-product-preview" href="${escapeHtml(productUrl)}" ` +
+    `rel="nofollow noopener" target="_blank">` +
+    (imageUrl ? `<img src="${escapeHtml(imageUrl)}" alt="" loading="lazy" />` : "") +
+    `<span>${escapeHtml(label)}</span></a>`;
+};
+
 const renderProductBody = ({product, variants, trips, related, rating, language,
-  languages, lead, categoryLabel, company}) => {
+  languages, lead, categoryLabel, company, previewImage}) => {
   const text = GEAR_TEXT[language];
   const getPath = (entry) => getGearPath(entry, product.key);
   const hasBrandPage = isValidGearKey(company);
@@ -558,10 +573,7 @@ const renderProductBody = ({product, variants, trips, related, rating, language,
       (weight ? `<p class="gp-weight">${escapeHtml(weight)}</p>` : "") +
       `<section class="gp-section"><table class="gp-table gp-facts"><tbody>` +
       `${facts}</tbody></table>` +
-      (productUrl ?
-        `<p class="gp-more"><a href="${escapeHtml(productUrl)}" ` +
-        `rel="nofollow noopener" target="_blank">${escapeHtml(text.productLink)}</a></p>` :
-        "") +
+      renderProductPreview(productUrl, previewImage, text.productLink) +
       `</section>` +
       renderVariantTable(variants, language) +
       (specRows.length > 0 ?
@@ -752,6 +764,7 @@ export const buildProductResponse = ({template, language, key, result, catalog})
       lead,
       categoryLabel,
       company,
+      previewImage: result.previewImage || "",
     }),
   });
 };
@@ -1111,7 +1124,9 @@ const redirect = (res, path) => {
 
 // 요청 처리기. 읽는 쪽을 주입받아 테스트가 Firestore·Storage 없이 상태와 캐시를 확인한다.
 // readCatalog(waitMs) → 카탈로그 요약|null, readProduct(key) → {documents, ratings, error}.
-export const createGearHandler = ({readTemplate, readCatalog, readProduct}) => {
+export const createGearHandler = ({
+  readTemplate, readCatalog, readProduct, readPreview = loadProductPreview,
+}) => {
   const handleProduct = async (res, {language, key}) => {
     const [template, catalog, result] = await Promise.all([
       readTemplate(),
@@ -1122,6 +1137,23 @@ export const createGearHandler = ({readTemplate, readCatalog, readProduct}) => {
 
     if (redirectPath) {
       redirect(res, redirectPath);
+
+      return;
+    }
+
+    const variant = result.documents
+        .map((document) => document.data)
+        .filter(isUsableVariant)
+        .find((gear) => readProductUrl(gear.productUrl));
+
+    if (!result.error && variant) {
+      const productUrl = readProductUrl(variant.productUrl);
+      const storedImage = readPreviewImageUrl(variant.productImageUrl, productUrl);
+      const previewImage = storedImage || await readPreview(productUrl);
+
+      sendHtml(res, buildProductResponse({
+        template, language, key, result: {...result, previewImage}, catalog,
+      }));
 
       return;
     }
