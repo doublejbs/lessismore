@@ -45,8 +45,10 @@ import {
   countDistinct,
   formatNumber,
   formatWeightRange,
+  getBrandLabel,
   getColorCandidates,
   getDisplayBrand,
+  getLabeledProductName,
   getProductName,
   getSizeCandidates,
   getWeightRange,
@@ -218,11 +220,14 @@ export const parseGearPath = (path) => {
 const summarizeProduct = (key, variants, language) => {
   const [first] = variants;
   const category = readString(first.category);
+  const name = getProductName(variants, language);
 
   return {
     key,
-    name: getProductName(variants, language),
+    name,
     brand: getDisplayBrand(first, language),
+    brandLabel: getBrandLabel(first, language),
+    titleName: getLabeledProductName(first, name, language),
     category,
     groupKey: getCategoryGroup(category).key,
     range: getWeightRange(variants),
@@ -542,9 +547,9 @@ const renderProductBody = ({product, variants, trips, related, rating, language,
   const text = GEAR_TEXT[language];
   const getPath = (entry) => getGearPath(entry, product.key);
   const hasBrandPage = isValidGearKey(company);
-  const brandHtml = hasBrandPage ?
-    link(getGearBrandPath(language, company), product.brand) :
-    escapeHtml(product.brand);
+  const renderBrand = (label) => hasBrandPage ?
+    link(getGearBrandPath(language, company), label) :
+    escapeHtml(label);
   const weight = formatWeightRange(product.range);
   const productUrl = variants.map((gear) => readProductUrl(gear.productUrl))
       .find((url) => url.length > 0);
@@ -554,7 +559,7 @@ const renderProductBody = ({product, variants, trips, related, rating, language,
     language,
   });
   const facts = [
-    product.brand ? renderFactRow(text.brand, brandHtml) : "",
+    product.brand ? renderFactRow(text.brand, renderBrand(product.brandLabel)) : "",
     renderFactRow(text.category, escapeHtml(categoryLabel)),
     renderFactRow(text.weight, escapeHtml(weight || text.noWeight)),
     rating ?
@@ -564,7 +569,7 @@ const renderProductBody = ({product, variants, trips, related, rating, language,
   ].join("");
   const crumbs = [
     link(getGearIndexPath(language), text.allBrands),
-    product.brand ? brandHtml : "",
+    product.brand ? renderBrand(product.brand) : "",
   ].filter((crumb) => crumb.length > 0).join(" › ");
 
   return wrapMain(
@@ -742,7 +747,7 @@ export const buildProductResponse = ({template, language, key, result, catalog})
     language,
     isPartial: catalog === null || result.ratings === null || result.trips === null,
     meta: {
-      title: `${text.productTitle(fullName)}${SITE_SUFFIX}`,
+      title: `${text.productTitle(product.titleName)}${SITE_SUFFIX}`,
       description,
       url,
       robots: languages.includes(language) ? ROBOTS_INDEX : ROBOTS_NOINDEX,
@@ -785,12 +790,13 @@ export const buildBrandResponse = ({template, language, company, catalog}) => {
   const text = GEAR_TEXT[language];
   const {languages} = entry;
   const brand = getDisplayBrand(entry, language);
+  const brandLabel = getBrandLabel(entry, language);
   const products = catalog.productsByBrand.get(company)
       .map((product) => toListProduct(product, brand, language))
       .sort(createProductComparator(language));
   const shown = products.slice(0, MAX_BRAND_PRODUCTS);
   const getPath = (pathLanguage) => getGearBrandPath(pathLanguage, company);
-  const lead = text.brandSentence(brand, formatNumber(products.length));
+  const lead = text.brandSentence(brandLabel, formatNumber(products.length));
   const sections = CATEGORY_GROUPS
       .map((group) => ({
         group,
@@ -802,7 +808,7 @@ export const buildBrandResponse = ({template, language, company, catalog}) => {
         `${escapeHtml(getGroupLabel(group.key, language))}</h2>` +
         `${renderProductList(items, language)}</section>`)
       .join("");
-  const title = text.brandTitle(brand);
+  const title = text.brandTitle(brandLabel);
 
   return buildPageResponse({
     template,
@@ -828,6 +834,7 @@ export const buildBrandResponse = ({template, language, company, catalog}) => {
 };
 
 // 브랜드 목록. catalog 가 null 이면 503. 제품 수는 중복을 뺀 대표 제품 기준이다.
+// 정렬은 병기하지 않은 이름(label)으로 한다.
 export const buildIndexResponse = ({template, language, catalog}) => {
   if (catalog === null) {
     return buildGearReadErrorResponse(template, language);
@@ -847,7 +854,7 @@ export const buildIndexResponse = ({template, language, catalog}) => {
   const rows = brands.map((entry) =>
     renderRow(
         getGearBrandPath(language, entry.key),
-        entry.label,
+        getBrandLabel(entry, language),
         text.productCount(entry.productCount),
     )).join("");
 
