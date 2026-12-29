@@ -11,6 +11,7 @@ import AppIntroView from './app-intro/AppIntroView';
 import BagShareWrapper from './bag-share/component/BagShareWrapper.tsx';
 import CampShareWrapper from './camp-share/component/CampShareWrapper.tsx';
 import CampSpotListRouteView from './camp-spots/component/CampSpotListRouteView.tsx';
+import TripPageRouteView from './trips/component/TripPageRouteView.tsx';
 import GearShareWrapper from './gear-share/component/GearShareWrapper.tsx';
 import GroupInviteWrapper from './group-invite/component/GroupInviteWrapper.tsx';
 import CelebrateView from './celebrate/CelebrateView';
@@ -39,6 +40,9 @@ const ROUTES = [
   // 박지 목록(CampSpotSeoSpec §4). 본문은 서버가 그리고, 라우트는 `*` 리다이렉트를 막는다.
   { path: '/camp-spots', element: <CampSpotListRouteView /> },
   { path: '/camp-spots/:region', element: <CampSpotListRouteView /> },
+  // 여행 둘러보기 공개 페이지(앱 TripExchange.md TX-10·TX-11). 본문은 서버가 그린다.
+  { path: '/trips/:id', element: <TripPageRouteView /> },
+  { path: '/trips/gear/:id', element: <TripPageRouteView /> },
   {
     path: '/gear-share/:id',
     element: <GearShareWrapper />,

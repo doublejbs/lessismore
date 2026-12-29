@@ -1,17 +1,14 @@
 import { makeObservable, observable, action } from 'mobx';
-import UserStore from '../../firebase/UserStore';
-import Firebase from '../../firebase/Firebase';
+
+// 사용자 문서는 본인만 읽을 수 있어 서버 함수(functions/userCount.js)가 센 개수만 받는다.
+const USER_COUNT_URL = '/api/user-count';
 
 class Celebrate {
-  private readonly firebase: Firebase;
-  private readonly userStore: UserStore;
-  public userCount: number = 0;
+  // null = 불러오지 못함. 실패했을 때 다른 숫자로 채우지 않는다.
+  public userCount: number | null = null;
   public isLoading: boolean = true;
 
-  constructor(firebase: Firebase) {
-    this.firebase = firebase;
-    this.userStore = UserStore.from('', firebase.getStore());
-
+  constructor() {
     makeObservable(this, {
       userCount: observable,
       isLoading: observable,
@@ -21,7 +18,7 @@ class Celebrate {
     });
   }
 
-  public get getUserCount(): number {
+  public get getUserCount(): number | null {
     return this.userCount;
   }
 
@@ -29,7 +26,7 @@ class Celebrate {
     return this.isLoading;
   }
 
-  public setUserCount(count: number): void {
+  public setUserCount(count: number | null): void {
     this.userCount = count;
   }
 
@@ -38,28 +35,35 @@ class Celebrate {
   }
 
   public async fetchUserCount(): Promise<void> {
-    if (this.userCount > 0) return;
+    if (this.userCount !== null) {
+      return;
+    }
 
     try {
       this.setIsLoading(true);
-      const count = await this.getUserCountFromFirebase();
-      this.setUserCount(count);
+      this.setUserCount(await this.requestUserCount());
     } catch (error) {
       console.error('사용자 수를 가져오는 중 오류 발생:', error);
-      this.setUserCount(0);
+      this.setUserCount(null);
     } finally {
       this.setIsLoading(false);
     }
   }
 
-  private async getUserCountFromFirebase(): Promise<number> {
-    try {
-      return await this.userStore.getUserCount();
-    } catch (error) {
-      console.error('Firebase에서 사용자 수를 가져오는 중 오류 발생:', error);
-      // 오류 발생 시 테스트 데이터 반환
-      return Math.floor(Math.random() * 5000) + 1500;
+  private async requestUserCount(): Promise<number> {
+    const response = await fetch(USER_COUNT_URL);
+
+    if (!response.ok) {
+      throw new Error(`user count ${response.status}`);
     }
+
+    const { count } = await response.json();
+
+    if (typeof count !== 'number') {
+      throw new Error('user count 응답 형식 오류');
+    }
+
+    return count;
   }
 }
 

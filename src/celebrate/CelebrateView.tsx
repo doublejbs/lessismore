@@ -1,17 +1,19 @@
 import { observer } from 'mobx-react-lite';
 import { useEffect, useState } from 'react';
-import app from '../App';
 import Celebrate from './model/Celebrate';
 import Layout from '../Layout';
 import SVGFireworks from './components/SVGFireworks';
 
+// 표시할 때 빼는 수. 원래부터 있던 보정값이다.
+const EXCLUDED_USER_COUNT = 20;
+
 interface Props {}
 
 const CelebrateView = observer(({}: Props) => {
-  const firebase = app.getFirebase();
-  const [celebrate] = useState(() => new Celebrate(firebase));
+  const [celebrate] = useState(() => new Celebrate());
   const [showFireworks, setShowFireworks] = useState(false);
   const [hasShownFireworks, setHasShownFireworks] = useState(false);
+  const userCount = celebrate.getUserCount;
 
   useEffect(() => {
     celebrate.fetchUserCount();
@@ -83,6 +85,10 @@ const CelebrateView = observer(({}: Props) => {
                 조회 중...
               </span>
             </div>
+          ) : userCount === null ? (
+            <div style={{ fontSize: '16px', fontWeight: '600', color: '#666' }}>
+              사용자 수를 불러오지 못했습니다
+            </div>
           ) : (
             <div
               style={{
@@ -103,7 +109,7 @@ const CelebrateView = observer(({}: Props) => {
                     lineHeight: '1',
                   }}
                 >
-                  {celebrate.getUserCount - 20 || '0'}
+                  {Math.max(userCount - EXCLUDED_USER_COUNT, 0)}
                 </div>
                 <p
                   style={{

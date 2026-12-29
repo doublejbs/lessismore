@@ -43,6 +43,20 @@
         }
       },
       {
+        "source": "/trips/**",
+        "function": {
+          "functionId": "tripPages",
+          "region": "asia-northeast3"
+        }
+      },
+      {
+        "source": "/api/user-count",
+        "function": {
+          "functionId": "userCount",
+          "region": "asia-northeast3"
+        }
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }

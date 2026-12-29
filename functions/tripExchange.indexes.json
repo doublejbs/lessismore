@@ -1,0 +1,111 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "public-trips",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "season",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "sharedAt",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "public-trips",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "nightsBucket",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "sharedAt",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "public-trips",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "season",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "nightsBucket",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "sharedAt",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "public-trips",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "season",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "totalWeight",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "public-trips",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "nightsBucket",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "totalWeight",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "public-trips",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "season",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "nightsBucket",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "totalWeight",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "public-trips",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "gearIds",
+          "arrayConfig": "CONTAINS"
+        },
+        {
+          "fieldPath": "sharedAt",
+          "order": "DESCENDING"
+        }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}
