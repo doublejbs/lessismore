@@ -1,0 +1,721 @@
+import admin from "firebase-admin";
+import {onRequest} from "firebase-functions/v2/https";
+import {logger} from "firebase-functions";
+import {
+  escapeHtml,
+  insertBeforeHeadEnd,
+  readString,
+  safeDecode,
+} from "./groupInviteHtml.js";
+import {
+  WEB_BASE_URL,
+  buildMinimalTemplate,
+  getTemplate,
+  injectPage,
+  truncateDescription,
+} from "./campSpotPages.js";
+import {withTimeout} from "./asyncLoader.js";
+import {GEAR_LANGUAGES, GearLanguage, hasHangul, isValidGearKey} from "./gearKeys.js";
+import {GEAR_TEXT, getGroupLabel} from "./gearPageText.js";
+import {prepareTemplate} from "./gearPages.js";
+import {getDisplayBrand, getDisplayName} from "./gearProductName.js";
+import {getCategoryGroup, isValidTripId} from "./tripPages.js";
+import {
+  BAG_SHARE_TEXT,
+  WeightUnit,
+  formatDateRange,
+  formatGrams,
+  formatKilograms,
+  formatOunces,
+  formatPounds,
+  formatPreviewTotal,
+  formatPreviewWeight,
+  readOptionalWeight,
+  resolveLanguage,
+  resolveUnit,
+} from "./bagSharePageText.js";
+
+// 배낭 공유 페이지(docs/bag-share/BagShareSpec.md). /bag-share/{id} 를 서버에서 그린다.
+// 배낭·장비 이름은 사용자가 쓴 글이다. HTML 에 넣는 값은 모두 escapeHtml 을 거친다.
+
+const REGION = "asia-northeast3";
+const MAX_INSTANCES = 10;
+const READ_TIMEOUT_MS = 5000;
+const GEAR_READ_CHUNK_SIZE = 100;
+
+// 언어가 헤더로 갈리고 공유를 끄면 바로 닫혀야 한다(BS-1).
+export const BAG_SHARE_CACHE_CONTROL = "private, no-store";
+const ROBOTS = "noindex, follow";
+
+const PATH_PREFIX = "bag-share";
+const STATIC_ROOT_ID = "bag-share-static";
+const UNIT_STORAGE_KEY = "bag-share-unit";
+const SITE_IMAGE_URL = `${WEB_BASE_URL}/og-image.png`;
+const NUMBER_FONT_URL =
+  "https://cdn.jsdelivr.net/npm/@fontsource/archivo-narrow/latin-700.css";
+
+const BAG_FIELDS = ["shared", "userId", "name", "weight", "startDate", "endDate", "gears"];
+const GEAR_FIELDS = ["name", "nameKorean", "nameJapanese", "company", "companyKorean",
+  "weight", "category", "color", "colorKorean"];
+
+// 스토어 링크(docs/landing/StoreCampaignLinks.md 형식, 캠페인 bag_share).
+const APP_STORE_URL =
+  "https://apps.apple.com/app/apple-store/id6751174681?pt=129546318&ct=bag_share&mt=8";
+const PLAY_STORE_URL =
+  "https://play.google.com/store/apps/details?id=com.doublejbs.useless" +
+  "&referrer=utm_source%3Dlessismore_web%26utm_medium%3Dserver_page" +
+  "%26utm_campaign%3Dbag_share";
+
+// 앱 BagDetailFilterManager 의 칩 순서.
+const GROUP_ORDER = ["backpack", "tent", "sleeping_bag", "mat", "lantern", "cooking",
+  "clothing", "furniture", "electronic", "food", "etc"];
+
+// 앱 BagDetailSummaryView 의 묶음과 색.
+const BASE_KEY = "base";
+const BASE_GROUPS = ["backpack", "tent", "sleeping_bag", "mat"];
+const PALETTE = ["#4A90E2", "#50C878", "#FFD700", "#FF6B6B",
+  "#9B59B6", "#FF8C00", "#20B2AA", "#FF69B4"];
+
+const PREVIEW_GROUP_LIMIT = 3;
+
+export const BagSharePageState = Object.freeze({
+  OK: "ok",
+  NOT_FOUND: "not-found",
+  ERROR: "error",
+});
+
+// 값은 앱 constants/DesignTokens.ts. 칩과 단위 버튼은 보이는 높이 36, 누르는 높이 44.
+const BAG_SHARE_STYLE = `<style id="bag-share-style">
+      body { margin: 0; background: #FFFFFF; }
+      #${STATIC_ROOT_ID} { max-width: 608px; margin: 0 auto; padding: 0 24px; box-sizing: border-box; background: #FFFFFF; color: #1A1A1A; font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+      #${STATIC_ROOT_ID}:lang(ko) { word-break: keep-all; }
+      #${STATIC_ROOT_ID} * { box-sizing: border-box; }
+      #${STATIC_ROOT_ID} [hidden] { display: none; }
+      #${STATIC_ROOT_ID} a { color: #1A1A1A; }
+      #${STATIC_ROOT_ID} a:focus-visible { outline: 2px solid #1A1A1A; outline-offset: 2px; }
+      #${STATIC_ROOT_ID} h1, #${STATIC_ROOT_ID} h2, #${STATIC_ROOT_ID} h3, #${STATIC_ROOT_ID} p, #${STATIC_ROOT_ID} ul { margin: 0; padding: 0; }
+      #${STATIC_ROOT_ID} ul { list-style: none; }
+      .bs-num { font-family: 'Archivo Narrow', 'Pretendard', sans-serif; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      #${STATIC_ROOT_ID}[data-unit="g"] .bs-oz, #${STATIC_ROOT_ID}[data-unit="oz"] .bs-g { display: none; }
+      .bs-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; padding: 8px 0; }
+      .bs-wordmark { display: flex; align-items: center; min-height: 44px; margin-left: -8px; }
+      .bs-languages { display: flex; gap: 4px; margin-right: -6px; }
+      #${STATIC_ROOT_ID} .bs-languages a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 6px; font-size: 13px; line-height: 18px; color: #767676; text-decoration: none; white-space: nowrap; }
+      #${STATIC_ROOT_ID} .bs-languages a[aria-current] { color: #1A1A1A; font-weight: 600; }
+      #${STATIC_ROOT_ID} .bs-title { margin-top: 12px; font-size: 22px; line-height: 28px; letter-spacing: -0.4px; font-weight: 600; }
+      #${STATIC_ROOT_ID} .bs-date { margin-top: 6px; color: #767676; }
+      .bs-summary { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 16px; margin-top: 20px; }
+      .bs-label { font-size: 13px; line-height: 18px; letter-spacing: 0.1px; color: #767676; }
+      #${STATIC_ROOT_ID} .bs-total { margin-top: 2px; font-size: 30px; line-height: 34px; }
+      .bs-units { display: flex; margin-bottom: -4px; }
+      #${STATIC_ROOT_ID} .bs-units button { display: flex; align-items: center; min-width: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; color: #1A1A1A; font: inherit; cursor: pointer; }
+      .bs-units span { display: flex; align-items: center; min-height: 36px; padding: 6px 12px; background: #F2F2F2; font-weight: 600; white-space: nowrap; }
+      .bs-units button:first-child span { border-radius: 10px 0 0 10px; }
+      .bs-units button:last-child span { border-radius: 0 10px 10px 0; }
+      .bs-units button[aria-pressed="true"] span { background: #1A1A1A; color: #FFFFFF; }
+      #${STATIC_ROOT_ID} .bs-units button:focus-visible { outline: none; }
+      .bs-units button:focus-visible span { position: relative; outline: 2px solid #1A1A1A; outline-offset: 2px; }
+      .bs-bar { display: flex; gap: 2px; height: 10px; margin-top: 12px; border-radius: 5px; overflow: hidden; }
+      .bs-bar span { flex-basis: 0; min-width: 0; }
+      #${STATIC_ROOT_ID} .bs-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; }
+      .bs-legend li { display: flex; align-items: center; gap: 6px; }
+      .bs-dot { width: 8px; height: 8px; border-radius: 4px; }
+      .bs-bar span, .bs-dot { forced-color-adjust: none; print-color-adjust: exact; }
+      .bs-sticky { position: sticky; top: 0; z-index: 1; margin: 8px -24px 0; padding-top: 16px; background: #FFFFFF; }
+      #${STATIC_ROOT_ID} .bs-count { padding: 0 24px; font-size: 18px; line-height: 24px; letter-spacing: -0.2px; font-weight: 600; }
+      .bs-chips { position: relative; display: flex; gap: 6px; padding: 6px 24px 10px; overflow-x: auto; scrollbar-width: none; }
+      .bs-chips::-webkit-scrollbar { display: none; }
+      #${STATIC_ROOT_ID} .bs-chips a { display: flex; flex: none; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; text-decoration: none; }
+      .bs-chips span { display: flex; align-items: center; min-height: 36px; padding: 6px 12px; border-radius: 10px; background: #F2F2F2; font-weight: 600; white-space: nowrap; }
+      #${STATIC_ROOT_ID} .bs-chips a:focus-visible { outline: none; }
+      .bs-chips a:focus-visible span { outline: 2px solid #1A1A1A; outline-offset: 2px; }
+      .bs-chips a[aria-current] span { background: #1A1A1A; color: #FFFFFF; }
+      .bs-group { margin-bottom: 28px; scroll-margin-top: 100px; }
+      #${STATIC_ROOT_ID} .bs-group-title { font-size: 14px; line-height: 20px; font-weight: 700; color: #767676; }
+      .bs-group li { padding: 14px 0; border-top: 1px solid #EDEDED; }
+      .bs-group li:first-child { border-top: none; }
+      #${STATIC_ROOT_ID} .bs-name { margin-top: 2px; font-size: 16px; line-height: 22px; font-weight: 500; }
+      #${STATIC_ROOT_ID} .bs-meta { margin-top: 2px; }
+      #${STATIC_ROOT_ID} .bs-message { margin-top: 12px; color: #767676; }
+      #${STATIC_ROOT_ID} .bs-action { display: inline-flex; align-items: center; min-height: 44px; margin-top: 8px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+      .bs-footer { margin-top: 48px; padding: 16px 0 32px; border-top: 1px solid #EDEDED; font-size: 13px; line-height: 18px; color: #767676; }
+      #${STATIC_ROOT_ID} .bs-footer p + p { margin-top: 2px; }
+      .bs-stores { display: flex; flex-wrap: wrap; gap: 0 16px; }
+      #${STATIC_ROOT_ID} .bs-stores a { display: inline-flex; align-items: center; min-height: 44px; color: #555555; text-decoration: underline; text-underline-offset: 3px; }
+    </style>`;
+
+// 본문보다 먼저 단위를 정한다 — 그린 뒤에 고르면 g 이 잠깐 보인다.
+// 순서: ?unit → 이전에 고른 값 → en-US 면 oz → g(BS-4).
+const UNIT_SCRIPT = `<script>
+      (function () {
+        var root = document.currentScript.parentNode;
+        var isUnit = function (value) { return value === 'g' || value === 'oz'; };
+        var unit = null;
+        try { unit = new URLSearchParams(window.location.search).get('unit'); } catch (error) { unit = null; }
+        if (!isUnit(unit)) {
+          try { unit = window.localStorage.getItem('${UNIT_STORAGE_KEY}'); } catch (error) { unit = null; }
+        }
+        if (!isUnit(unit)) { unit = /^en-us$/i.test(navigator.language || '') ? 'oz' : 'g'; }
+        root.setAttribute('data-unit', unit);
+      })();
+    </script>`;
+
+const PAGE_SCRIPT = `<script>
+      (function () {
+        var root = document.getElementById('${STATIC_ROOT_ID}');
+        var each = function (selector, callback) {
+          Array.prototype.forEach.call(root.querySelectorAll(selector), callback);
+        };
+
+        var units = root.querySelector('.bs-units');
+        var renderUnit = function (unit) {
+          root.setAttribute('data-unit', unit);
+          each('[data-unit-value]', function (button) {
+            button.setAttribute('aria-pressed', String(button.getAttribute('data-unit-value') === unit));
+          });
+        };
+        // 저장소를 못 쓰거나 주소에 unit 이 있어도 고른 값이 이어지게 주소와 언어 링크를 맞춘다.
+        var keepUnit = function (unit) {
+          try { window.localStorage.setItem('${UNIT_STORAGE_KEY}', unit); } catch (error) { /* 이번 화면에만 쓴다 */ }
+          each('.bs-languages a', function (link) {
+            link.setAttribute('href', '?lang=' + link.getAttribute('hreflang') + '&unit=' + unit);
+          });
+          try {
+            var url = new URL(window.location.href);
+            if (url.searchParams.has('unit')) {
+              url.searchParams.set('unit', unit);
+              window.history.replaceState(window.history.state, '', url.toString());
+            }
+          } catch (error) { /* 주소는 그대로 둔다 */ }
+        };
+        if (units) {
+          units.hidden = false;
+          renderUnit(root.getAttribute('data-unit'));
+          each('[data-unit-value]', function (button) {
+            button.addEventListener('click', function () {
+              var unit = button.getAttribute('data-unit-value');
+              renderUnit(unit);
+              keepUnit(unit);
+            });
+          });
+        }
+
+        var bar = root.querySelector('.bs-sticky');
+        var scroller = root.querySelector('.bs-chips');
+        if (!bar || !scroller) { return; }
+        var chips = Array.prototype.slice.call(scroller.querySelectorAll('a'));
+        var groups = chips.map(function (chip) {
+          return document.getElementById(chip.getAttribute('href').slice(1));
+        });
+        var selected = -1;
+        var isJumping = false;
+        var idleTimer = null;
+        var frame = null;
+        var getBehavior = function () {
+          var isReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          return isReduced ? 'auto' : 'smooth';
+        };
+        var select = function (index) {
+          if (index === selected) { return; }
+          if (selected >= 0) { chips[selected].removeAttribute('aria-current'); }
+          var chip = chips[index];
+          var isFirst = selected < 0;
+          selected = index;
+          chip.setAttribute('aria-current', 'true');
+          // 칩 줄만 가로로 민다. scrollIntoView 는 화면을 세로로도 움직인다.
+          var left = Math.max(0, chip.offsetLeft - (scroller.clientWidth - chip.offsetWidth) / 2);
+          if (scroller.scrollTo) {
+            scroller.scrollTo({left: left, behavior: isFirst ? 'auto' : getBehavior()});
+          } else {
+            scroller.scrollLeft = left;
+          }
+        };
+        var findVisible = function () {
+          // 짧은 마지막 묶음은 위까지 올라오지 못한다 — 끝까지 내리면 마지막 칩을 고른다.
+          var page = document.documentElement;
+          var isAtEnd = window.pageYOffset > 0 &&
+            window.pageYOffset + window.innerHeight >= page.scrollHeight - 2;
+          if (isAtEnd) { return groups.length - 1; }
+          var line = bar.getBoundingClientRect().bottom + 16;
+          var index = 0;
+          groups.forEach(function (group, position) {
+            if (group.getBoundingClientRect().top <= line) { index = position; }
+          });
+          return index;
+        };
+        // 칩을 눌러 이동하는 동안과 멈춘 뒤에는 누른 칩을 유지한다. 다음 스크롤부터 다시 따라간다.
+        var endJump = function () { isJumping = false; };
+        var waitForIdle = function () {
+          clearTimeout(idleTimer);
+          idleTimer = setTimeout(endJump, 200);
+        };
+        window.addEventListener('scroll', function () {
+          if (isJumping) { waitForIdle(); return; }
+          if (frame !== null) { return; }
+          frame = requestAnimationFrame(function () {
+            frame = null;
+            if (!isJumping) { select(findVisible()); }
+          });
+        }, {passive: true});
+        chips.forEach(function (chip, index) {
+          chip.addEventListener('click', function (event) {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) { return; }
+            event.preventDefault();
+            isJumping = true;
+            waitForIdle();
+            select(index);
+            var top = groups[index].getBoundingClientRect().top + window.pageYOffset - bar.offsetHeight;
+            if ('scrollBehavior' in document.documentElement.style) {
+              window.scrollTo({top: top, behavior: getBehavior()});
+            } else {
+              window.scrollTo(0, top);
+            }
+          });
+        });
+        select(findVisible());
+      })();
+    </script>`;
+
+if (admin.apps.length === 0) {
+  admin.initializeApp();
+}
+
+const readArray = (value) => (Array.isArray(value) ? value : []);
+
+// /bag-share/{id} 의 id. 형식이 다르거나 id 로 쓸 수 없으면 null.
+export const parseBagShareId = (path) => {
+  const pathOnly = String(path || "").split(/[?#]/)[0];
+  const segments = pathOnly.split("/").filter((segment) => segment.length > 0);
+
+  if (segments.length !== 2 || segments[0] !== PATH_PREFIX) {
+    return null;
+  }
+
+  const id = safeDecode(segments[1]);
+
+  return isValidTripId(id) ? id : null;
+};
+
+const getBagShareUrl = (id) =>
+  `${WEB_BASE_URL}/${PATH_PREFIX}/${encodeURIComponent(id)}`;
+
+// --- 표시 값 ---
+
+// 영어·일본어에서는 한글이 든 색상을 빼고 무게만 둔다(BS-3).
+const getDisplayColor = (gear, language) => {
+  const color = readString(gear.color);
+
+  if (language === GearLanguage.KOREAN) {
+    return readString(gear.colorKorean) || color;
+  }
+
+  return hasHangul(color) ? "" : color;
+};
+
+const toGearRow = (gear, language) => {
+  return {
+    name: getDisplayName(gear, language) || BAG_SHARE_TEXT[language].unnamedGear,
+    brand: getDisplayBrand(gear, language),
+    color: getDisplayColor(gear, language),
+    weight: readOptionalWeight(gear.weight),
+    groupKey: getCategoryGroup(readString(gear.category)).key,
+  };
+};
+
+const sumWeight = (rows) => rows.reduce((total, row) => total + (row.weight || 0), 0);
+
+// 장비가 있는 카테고리만 앱 칩 순서로. 묶음 안은 보이는 이름순.
+export const buildGearGroups = (gears, language) => {
+  const collator = new Intl.Collator(language, {numeric: true});
+  const rows = readArray(gears).map((gear) => toGearRow(gear, language))
+      .sort((left, right) => collator.compare(left.name, right.name));
+
+  return GROUP_ORDER
+      .map((key) => ({
+        key,
+        label: getGroupLabel(key, language),
+        rows: rows.filter((row) => row.groupKey === key),
+      }))
+      .filter((group) => group.rows.length > 0)
+      .map((group) => ({...group, weight: sumWeight(group.rows)}));
+};
+
+// 구성 막대: 배낭·텐트·침낭·매트는 `베이스` 하나로, 무거운 순. 무게를 하나도 모르면 빈 목록.
+export const buildBreakdown = (groups, language) => {
+  const total = groups.reduce((sum, group) => sum + group.weight, 0);
+
+  if (total <= 0) {
+    return [];
+  }
+
+  const baseGroups = groups.filter((group) => BASE_GROUPS.includes(group.key));
+  const entries = groups.filter((group) => !BASE_GROUPS.includes(group.key));
+
+  if (baseGroups.length > 0) {
+    entries.unshift({
+      key: BASE_KEY,
+      label: BAG_SHARE_TEXT[language].base,
+      weight: baseGroups.reduce((sum, group) => sum + group.weight, 0),
+    });
+  }
+
+  return entries
+      .sort((left, right) => right.weight - left.weight)
+      .map(({key, label, weight}, index) => ({
+        key,
+        label,
+        weight,
+        percentage: weight / total * 100,
+        color: PALETTE[index % PALETTE.length],
+      }));
+};
+
+// 읽은 배낭 → 화면이 쓰는 값. 총 무게는 저장값이 먼저고, 읽을 수 없으면 장비 합이다.
+export const buildBagView = (bag, language) => {
+  const groups = buildGearGroups(bag.gears, language);
+  const storedWeight = readOptionalWeight(bag.weight);
+
+  return {
+    name: readString(bag.name) || BAG_SHARE_TEXT[language].fallbackName,
+    period: formatDateRange(bag.startDate, bag.endDate, language),
+    totalWeight: storedWeight === null ?
+      groups.reduce((sum, group) => sum + group.weight, 0) :
+      storedWeight,
+    gearCount: groups.reduce((count, group) => count + group.rows.length, 0),
+    groups,
+    breakdown: buildBreakdown(groups, language),
+  };
+};
+
+export const buildBagShareMeta = (id, view, language) => {
+  const heaviest = view.groups
+      .filter((group) => group.weight > 0)
+      .sort((left, right) => right.weight - left.weight)
+      .slice(0, PREVIEW_GROUP_LIMIT)
+      .map((group) => `${group.label} ${formatPreviewWeight(group.weight, language)}`);
+
+  return {
+    title: `${view.name} · ${formatPreviewTotal(view.totalWeight, language)}`,
+    description: truncateDescription(
+        [BAG_SHARE_TEXT[language].gearCount(view.gearCount), ...heaviest].join(" · ")),
+    url: getBagShareUrl(id),
+    robots: ROBOTS,
+  };
+};
+
+// --- 본문 ---
+
+const renderHeader = (language, unit) => {
+  const links = GEAR_LANGUAGES.map((entry) => {
+    const href = `?lang=${entry}${unit ? `&unit=${unit}` : ""}`;
+
+    return `<a href="${escapeHtml(href)}" hreflang="${entry}" lang="${entry}"` +
+      `${entry === language ? ` aria-current="page"` : ""}>` +
+      `${escapeHtml(GEAR_TEXT[entry].languageName)}</a>`;
+  }).join("");
+
+  return `<header class="bs-header">` +
+    `<a class="bs-wordmark" href="${escapeHtml(GEAR_TEXT[language].homePath)}">` +
+    `<img src="/logo.png" alt="useless" width="102" height="20" /></a>` +
+    `<nav class="bs-languages" aria-label="${escapeHtml(BAG_SHARE_TEXT[language].languageLabel)}">` +
+    `${links}</nav></header>`;
+};
+
+const renderFooter = (language) =>
+  `<footer class="bs-footer"><p>${escapeHtml(BAG_SHARE_TEXT[language].footer)}</p>` +
+  `<p>${escapeHtml(GEAR_TEXT[language].siteIntro)}</p>` +
+  `<div class="bs-stores"><a href="${escapeHtml(APP_STORE_URL)}">App Store</a>` +
+  `<a href="${escapeHtml(PLAY_STORE_URL)}">Google Play</a></div></footer>`;
+
+// data-bag-share-state: ok·not-found·error. SPA 라우트(BagShareRouteView)는 이 본문이 있으면 그리지 않는다.
+const wrapPage = ({language, unit, state, mainHtml, footerHtml = "", scriptHtml = ""}) =>
+  `<div id="${STATIC_ROOT_ID}" data-bag-share-state="${state}" ` +
+  `data-unit="${unit || WeightUnit.GRAM}">` +
+  `${scriptHtml ? UNIT_SCRIPT : ""}${renderHeader(language, unit)}` +
+  `<main>${mainHtml}</main>${footerHtml}${scriptHtml}</div>`;
+
+const renderWeight = (gramText, ounceText) =>
+  `<span class="bs-num bs-g">${escapeHtml(gramText)}</span>` +
+  `<span class="bs-num bs-oz">${escapeHtml(ounceText)}</span>`;
+
+// 스크립트가 없으면 누를 수 없으므로 숨겨 두고 스크립트가 보인다.
+const renderUnitToggle = (language) => {
+  const buttons = [[WeightUnit.GRAM, "kg·g"], [WeightUnit.OUNCE, "lb·oz"]]
+      .map(([value, label]) =>
+        `<button type="button" data-unit-value="${value}" aria-pressed="false">` +
+        `<span>${label}</span></button>`).join("");
+
+  return `<div class="bs-units" role="group" ` +
+    `aria-label="${escapeHtml(BAG_SHARE_TEXT[language].unitLabel)}" hidden>${buttons}</div>`;
+};
+
+const renderBreakdown = (breakdown) => {
+  if (breakdown.length === 0) {
+    return "";
+  }
+
+  // 무게가 0 인 묶음은 막대에 자리(간격)를 만들지 않고 범례에만 둔다.
+  const segments = breakdown.filter((entry) => entry.weight > 0).map((entry) =>
+    `<span style="flex-grow:${entry.percentage.toFixed(3)};` +
+    `background:${entry.color}"></span>`).join("");
+  const legend = breakdown.map((entry) =>
+    `<li><span class="bs-dot" style="background:${entry.color}"></span>` +
+    `<span class="bs-label">${escapeHtml(entry.label)} ` +
+    `${Math.round(entry.percentage)}%</span></li>`).join("");
+
+  return `<div class="bs-bar" aria-hidden="true">${segments}</div>` +
+    `<ul class="bs-legend">${legend}</ul>`;
+};
+
+const renderGearRow = (row) => {
+  const pieces = [
+    row.weight === null ? "" : renderWeight(formatGrams(row.weight), formatOunces(row.weight)),
+    escapeHtml(row.color),
+  ].filter((piece) => piece.length > 0);
+
+  return `<li>${row.brand ? `<p class="bs-label">${escapeHtml(row.brand)}</p>` : ""}` +
+    `<p class="bs-name">${escapeHtml(row.name)}</p>` +
+    `${pieces.length > 0 ? `<p class="bs-meta">${pieces.join(" · ")}</p>` : ""}</li>`;
+};
+
+const getGroupAnchor = (group) => `gear-${group.key}`;
+
+const renderGears = (view, language) => {
+  const text = BAG_SHARE_TEXT[language];
+  const countHtml = `<h2 class="bs-count">${escapeHtml(text.gearCount(view.gearCount))}</h2>`;
+
+  if (view.gearCount === 0) {
+    return `<div class="bs-sticky">${countHtml}</div>` +
+      `<p class="bs-message">${escapeHtml(text.empty)}</p>`;
+  }
+
+  const chips = view.groups.map((group) =>
+    `<a href="#${getGroupAnchor(group)}"><span>${escapeHtml(group.label)}</span></a>`).join("");
+  const sections = view.groups.map((group) =>
+    `<section class="bs-group" id="${getGroupAnchor(group)}">` +
+    `<h3 class="bs-group-title">${escapeHtml(group.label)}</h3>` +
+    `<ul>${group.rows.map(renderGearRow).join("")}</ul></section>`).join("");
+
+  return `<div class="bs-sticky">${countHtml}` +
+    `<nav class="bs-chips" aria-label="${escapeHtml(text.categories)}">${chips}</nav></div>` +
+    sections;
+};
+
+export const renderBagBody = (view, language, unit = null) => wrapPage({
+  language,
+  unit,
+  state: BagSharePageState.OK,
+  mainHtml: `<h1 class="bs-title">${escapeHtml(view.name)}</h1>` +
+    `${view.period ? `<p class="bs-date">${escapeHtml(view.period)}</p>` : ""}` +
+    `<div class="bs-summary"><div>` +
+    `<p class="bs-label">${escapeHtml(BAG_SHARE_TEXT[language].totalWeight)}</p>` +
+    `<p class="bs-total">${renderWeight(
+        formatKilograms(view.totalWeight), formatPounds(view.totalWeight))}</p></div>` +
+    `${renderUnitToggle(language)}</div>` +
+    `${renderBreakdown(view.breakdown)}${renderGears(view, language)}`,
+  footerHtml: renderFooter(language),
+  scriptHtml: PAGE_SCRIPT,
+});
+
+// --- 지표(BS-7) ---
+
+const GA_PAGE_TITLE = "bag-share";
+const GA_CONFIG_PATTERN = /gtag\s*\(\s*(["'])config\1/g;
+const GA_PLAIN_CONFIG_PATTERN = /gtag\s*\(\s*(["'])config\1\s*,\s*(["'])([\w-]+)\2\s*\)/g;
+const SCRIPT_PATTERN = /<script\b[^>]*>[\s\S]*?<\/script\s*>/gi;
+
+const countMatches = (text, pattern) => (text.match(pattern) || []).length;
+
+// <title> 에 배낭 이름이 있어 GA 가 그대로 가져간다. 고정 제목을 config 앞의 set 으로 두어
+// 첫 page_view 와 뒤따르는 자동 이벤트에 모두 쓰게 한다.
+// 아는 꼴이 아닌 config 가 하나라도 있으면 이름이 새지 않게 GA 스크립트를 뺀다.
+export const fixAnalyticsTitle = (template) => {
+  const configCount = countMatches(template, GA_CONFIG_PATTERN);
+
+  if (configCount > 0 && configCount === countMatches(template, GA_PLAIN_CONFIG_PATTERN)) {
+    return template.replace(GA_PLAIN_CONFIG_PATTERN, (_match, _quote, _idQuote, id) =>
+      `gtag('set', {page_title: '${GA_PAGE_TITLE}'}); ` +
+      `gtag('config', '${id}', {page_title: '${GA_PAGE_TITLE}'})`);
+  }
+
+  return template.replace(SCRIPT_PATTERN, (script) =>
+    (/googletagmanager\.com|google-analytics\.com|\bgtag\b|\bdataLayer\b/.test(script) ? "" : script));
+};
+
+// --- 응답(순수 함수). {status, html} ---
+
+const renderPage = ({template, language, meta, bodyHtml}) => {
+  const base = template ||
+    buildMinimalTemplate().split(`${WEB_BASE_URL}/logo.JPG`).join(SITE_IMAGE_URL);
+  const page = injectPage(prepareTemplate(fixAnalyticsTitle(base), language), meta, bodyHtml);
+
+  return insertBeforeHeadEnd(
+      page, `<link rel="stylesheet" href="${NUMBER_FONT_URL}" />\n    ${BAG_SHARE_STYLE}`);
+};
+
+export const buildBagShareResponse = ({template, id, bag, language, unit = null}) => {
+  const view = buildBagView(bag, language);
+
+  return {
+    status: 200,
+    html: renderPage({
+      template,
+      language,
+      meta: buildBagShareMeta(id, view, language),
+      bodyHtml: renderBagBody(view, language, unit),
+    }),
+  };
+};
+
+const buildNoticeHtml = ({template, language, unit, state, title, message, actionHtml}) =>
+  renderPage({
+    template,
+    language,
+    meta: {title: `${title} | useless`, description: message, url: `${WEB_BASE_URL}/`, robots: ROBOTS},
+    bodyHtml: wrapPage({
+      language,
+      unit,
+      state,
+      mainHtml: `<h1 class="bs-title">${escapeHtml(title)}</h1>` +
+        `<p class="bs-message">${escapeHtml(message)}</p>${actionHtml}`,
+    }),
+  });
+
+// 없는 배낭·공유하지 않은 배낭·잘못된 주소가 모두 같은 본문이다(BS-2). 주소를 본문에 넣지 않는다.
+export const buildBagShareNotFoundResponse = (template, language, unit = null) => ({
+  status: 404,
+  html: buildNoticeHtml({
+    template,
+    language,
+    unit,
+    state: BagSharePageState.NOT_FOUND,
+    title: BAG_SHARE_TEXT[language].notFoundTitle,
+    message: BAG_SHARE_TEXT[language].notFoundBody,
+    actionHtml: `<a class="bs-action" href="${escapeHtml(GEAR_TEXT[language].homePath)}">` +
+      `${escapeHtml(GEAR_TEXT[language].homeLabel)}</a>`,
+  }),
+});
+
+export const buildBagShareErrorResponse = (template, language, unit = null) => ({
+  status: 503,
+  html: buildNoticeHtml({
+    template,
+    language,
+    unit,
+    state: BagSharePageState.ERROR,
+    title: BAG_SHARE_TEXT[language].errorTitle,
+    message: BAG_SHARE_TEXT[language].errorBody,
+    // 빈 주소는 지금 주소(쿼리 포함)를 다시 연다.
+    actionHtml: `<a class="bs-action" href="">${escapeHtml(BAG_SHARE_TEXT[language].retry)}</a>`,
+  }),
+});
+
+// --- 읽기 ---
+
+const chunk = (values, size) =>
+  Array.from({length: Math.ceil(values.length / size)}, (_, index) =>
+    values.slice(index * size, (index + 1) * size));
+
+const loadSharedBag = async (firestore, id) => {
+  const [snapshot] = await firestore.getAll(
+      firestore.collection("bag").doc(id), {fieldMask: BAG_FIELDS});
+  const bag = snapshot.exists ? snapshot.data() : null;
+
+  // 공유하지 않은 배낭이면 장비를 읽지 않고 멈춘다.
+  if (!bag || bag.shared !== true) {
+    return null;
+  }
+
+  const gearIds = [...new Set(readArray(bag.gears).filter(isValidGearKey))];
+
+  if (gearIds.length > 0 && !isValidGearKey(bag.userId)) {
+    throw new Error("shared bag has no owner");
+  }
+
+  const chunks = await Promise.all(chunk(gearIds, GEAR_READ_CHUNK_SIZE).map((ids) => {
+    const collection = firestore.collection("users").doc(bag.userId).collection("gears");
+
+    return firestore.getAll(
+        ...ids.map((gearId) => collection.doc(gearId)), {fieldMask: GEAR_FIELDS});
+  }));
+
+  return {
+    name: bag.name,
+    weight: bag.weight,
+    startDate: bag.startDate,
+    endDate: bag.endDate,
+    gears: chunks.reduce((all, snapshots) => all.concat(snapshots), [])
+        .filter((gear) => gear.exists)
+        .map((gear) => gear.data()),
+  };
+};
+
+// 공유한 배낭과 장비의 표시 필드만. 없거나 공유하지 않았으면 null, 읽기 실패는 던진다.
+export const createSharedBagReader = ({
+  getFirestore = () => admin.firestore(), timeoutMs = READ_TIMEOUT_MS,
+} = {}) =>
+  (id) => withTimeout(loadSharedBag(getFirestore(), id), timeoutMs, "shared bag read");
+
+// --- 처리기 ---
+
+export const createBagShareHandler = ({readTemplate, readSharedBag}) => {
+  const readBag = async (id) => {
+    if (!id) {
+      return {bag: null, isFailed: false};
+    }
+
+    try {
+      return {bag: await readSharedBag(id), isFailed: false};
+    } catch (error) {
+      // 배낭 이름·주소는 남기지 않는다.
+      logger.error("bagSharePages read failed", {error: error.message});
+
+      return {bag: null, isFailed: true};
+    }
+  };
+
+  return async (req, res) => {
+    res.set("Cache-Control", BAG_SHARE_CACHE_CONTROL);
+    res.set("Vary", "Accept-Language");
+    res.set("X-Robots-Tag", ROBOTS);
+
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      res.set("Allow", "GET, HEAD");
+      res.status(405).send("Method Not Allowed");
+
+      return;
+    }
+
+    const query = req.query || {};
+    const language = resolveLanguage(query.lang, (req.headers || {})["accept-language"]);
+    const unit = resolveUnit(query.unit);
+    const id = parseBagShareId(req.path);
+    const [template, {bag, isFailed}] = await Promise.all([readTemplate(), readBag(id)]);
+
+    const getResponse = () => {
+      if (isFailed) {
+        return buildBagShareErrorResponse(template, language, unit);
+      }
+
+      if (!bag) {
+        return buildBagShareNotFoundResponse(template, language, unit);
+      }
+
+      return buildBagShareResponse({template, id, bag, language, unit});
+    };
+
+    const {status, html} = getResponse();
+
+    res.set("Content-Type", "text/html; charset=utf-8");
+    res.status(status).send(html);
+  };
+};
+
+// 배낭 공유 페이지. GET·HEAD 외 405.
+export const bagSharePages = onRequest({
+  region: REGION,
+  maxInstances: MAX_INSTANCES,
+}, createBagShareHandler({
+  readTemplate: getTemplate,
+  readSharedBag: createSharedBagReader(),
+}));

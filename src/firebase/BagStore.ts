@@ -17,8 +17,6 @@ import {
   where,
 } from 'firebase/firestore';
 import BagItem from '../bag/model/BagItem';
-import { getGroupForCategory } from '../gear/GearCategoryGroups';
-import { isOwnGearImageUrl } from '../gear-image/GearImageOwnership';
 import Gear from '../model/Gear';
 import OrderType from '../order/OrderType.ts';
 import GearFilter from '../warehouse/model/GearFilter';
@@ -55,103 +53,6 @@ class BagStore {
     } catch (e) {
       console.log(e);
       return [];
-    }
-  }
-
-  public async getSharedBag(id: string, filters: GearFilter[], order: OrderType) {
-    const bag = await getDoc(doc(this.getStore(), 'bag', id));
-    if (bag.exists()) {
-      const { name, weight, editDate, startDate, endDate, shared, gears, userId } = bag.data();
-
-      if (!shared) {
-        alert('공유되지 않은 배낭입니다.');
-        throw new Error('Bag not shared');
-      }
-
-      if (gears.length === 0) {
-        return {
-          name,
-          weight,
-          editDate,
-          startDate,
-          endDate,
-          gears: [],
-          shared,
-        };
-      } else {
-        const { field, descending } = BagStore.getOrderField(order);
-        const warehouseDocs = BagStore.sortDocsByOrder(
-          await this.getDocsByIDs(
-            collection(this.getStore(), 'users', userId, 'gears'),
-            gears
-          ),
-          field,
-          descending
-        );
-        const warehouseGears = warehouseDocs
-          .filter((doc) =>
-            filters.length === 1 && filters[0] === GearFilter.All
-              ? true
-              : filters.some(
-                  (filter) =>
-                    getGroupForCategory((doc.data() as GearData).category) === filter
-                )
-          )
-          .map((doc) => ({
-            ...(doc.data() as GearData),
-            id: doc.id,
-          }));
-
-        return {
-          name,
-          weight,
-          editDate,
-          startDate,
-          endDate,
-          shared,
-          gears: warehouseGears.length
-            ? warehouseGears.map(
-                ({
-                  id,
-                  name,
-                  company,
-                  weight,
-                  imageUrl,
-                  category = '',
-                  useless,
-                  used,
-                  bags,
-                  isCustom,
-                  createDate,
-                  color,
-                  companyKorean,
-                }) =>
-                  new Gear(
-                    id,
-                    name,
-                    company,
-                    weight,
-                    // 배낭 주인이 **직접 올린 사진만** 넘긴다 — 크롤한 브랜드 이미지는
-                    // 저작권상 노출하지 않는다(GearImageOwnership 주석 참고).
-                    // 사용자 문서의 `imageUrl`에는 옛 등록 경로가 복사해 넣은 크롤 URL이
-                    // 섞여 있어, 값의 존재만으로는 본인 사진인지 알 수 없다.
-                    isOwnGearImageUrl(imageUrl, userId) ? imageUrl : '',
-                    true,
-                    isCustom,
-                    category,
-                    useless,
-                    used,
-                    bags,
-                    createDate,
-                    color,
-                    companyKorean
-                  )
-              )
-            : [],
-        };
-      }
-    } else {
-      return null;
     }
   }
 
