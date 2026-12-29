@@ -252,15 +252,57 @@ export const readOptionalWeight = (value) => {
   return isReadable ? readWeight(value) : null;
 };
 
-export const formatKilograms = (grams) => `${round(grams / 1000, 2)}kg`;
-export const formatPounds = (grams) => `${round(grams / GRAMS_PER_POUND, 2)}lb`;
-export const formatGrams = (grams) => `${round(grams, 2)}g`;
-export const formatOunces = (grams) => `${round(grams / GRAMS_PER_OUNCE, 1)}oz`;
+const OUNCES_PER_POUND = 16;
+const TENTHS_PER_POUND = OUNCES_PER_POUND * 10;
 
-// 미리보기는 단위를 고를 수 없어 kg 로 쓴다. 영어만 lb 를 함께 적고 단위 앞을 띄운다(BS-6).
+export const formatKilograms = (grams) => `${round(grams / 1000, 2)}kg`;
+export const formatGrams = (grams) => `${round(grams, 2)}g`;
+
+// 총 무게(BS-4): 온스를 정수로 한 번 반올림한 뒤 파운드로 나눈다. 0 이 아니면서 1 oz 미만이면 `<1 oz`.
+// 반환값은 HTML 이스케이프 전 문자열이다. `<` 는 그리는 자리에서 한 번만 이스케이프한다.
+export const formatPoundOunces = (grams) => {
+  const ounces = Math.round(grams / GRAMS_PER_OUNCE);
+
+  if (grams > 0 && ounces === 0) {
+    return "<1 oz";
+  }
+
+  const pounds = Math.floor(ounces / OUNCES_PER_POUND);
+  const restOunces = ounces % OUNCES_PER_POUND;
+  const parts = [
+    ...(pounds > 0 ? [`${pounds} lb`] : []),
+    ...(restOunces > 0 ? [`${restOunces} oz`] : []),
+  ];
+
+  return parts.length > 0 ? parts.join(" ") : "0 oz";
+};
+
+// 장비 무게(BS-4): 온스를 소수 첫째 자리로 한 번 반올림한 뒤 1 lb 로 나눈다. `16 oz` 는 나오지 않는다.
+// 0 이 아니면서 0.1 oz 미만이면 `<0.1 oz`. 반환값은 이스케이프 전 문자열이다.
+export const formatOunces = (grams) => {
+  const tenths = Math.round(grams / GRAMS_PER_OUNCE * 10);
+
+  if (grams > 0 && tenths === 0) {
+    return "<0.1 oz";
+  }
+
+  const pounds = Math.floor(tenths / TENTHS_PER_POUND);
+  const restTenths = tenths % TENTHS_PER_POUND;
+  const wholeOunces = Math.floor(restTenths / 10);
+  const tenth = restTenths % 10;
+  const ounceText = tenth === 0 ? `${wholeOunces}` : `${wholeOunces}.${tenth}`;
+  const parts = [
+    ...(pounds > 0 ? [`${pounds} lb`] : []),
+    ...(restTenths > 0 ? [`${ounceText} oz`] : []),
+  ];
+
+  return parts.length > 0 ? parts.join(" ") : "0 oz";
+};
+
+// 미리보기는 단위를 고를 수 없어 kg 로 쓴다. 영어만 lb·oz 를 괄호로 함께 적고 단위 앞을 띄운다(BS-6).
 export const formatPreviewTotal = (grams, language) =>
   language === ENGLISH ?
-    `${round(grams / 1000, 2)} kg (${round(grams / GRAMS_PER_POUND, 2)} lb)` :
+    `${round(grams / 1000, 2)} kg (${formatPoundOunces(grams)})` :
     formatKilograms(grams);
 
 // 0.1kg 이 안 되면 0kg 으로 보이지 않게 g 으로 쓴다.

@@ -10,7 +10,7 @@ import {
   formatGrams,
   formatKilograms,
   formatOunces,
-  formatPounds,
+  formatPoundOunces,
   formatPreviewWeight,
   readDay,
   readOptionalWeight,
@@ -25,6 +25,7 @@ import {
   createSharedBagReader,
   fixAnalyticsTitle,
   parseBagShareId,
+  renderBagBody,
 } from "./bagSharePages.js";
 
 const {KOREAN, ENGLISH, JAPANESE} = GearLanguage;
@@ -175,18 +176,51 @@ test("단위는 g·oz 만 받는다", () => {
 
 // --- 무게 ---
 
-test("무게 환산과 반올림", () => {
+test("무게 환산과 반올림 (kg·g 는 그대로)", () => {
   assert.equal(formatKilograms(4351), "4.35kg");
-  assert.equal(formatPounds(4351), "9.59lb");
   assert.equal(formatKilograms(4500), "4.5kg");
   assert.equal(formatKilograms(4000), "4kg");
   assert.equal(formatKilograms(0), "0kg");
   assert.equal(formatGrams(1250), "1250g");
-  assert.equal(formatOunces(652), "23oz");
-  assert.equal(formatOunces(639), "22.5oz");
   assert.equal(formatPreviewWeight(1234, KOREAN), "1.2kg");
   assert.equal(formatPreviewWeight(1234, ENGLISH), "1.2 kg");
   assert.equal(formatPreviewWeight(40, KOREAN), "40g");
+});
+
+test("총 무게는 파운드 + 온스 정수, 온스는 한 번만 반올림한다", () => {
+  assert.equal(formatPoundOunces(4351), "9 lb 9 oz");
+  assert.equal(formatPoundOunces(4437), "9 lb 13 oz");
+  assert.equal(formatPoundOunces(907), "2 lb");
+  assert.equal(formatPoundOunces(454), "1 lb");
+  assert.equal(formatPoundOunces(453), "1 lb");
+  assert.equal(formatPoundOunces(1), "<1 oz");
+  assert.equal(formatPoundOunces(10), "<1 oz");
+  assert.equal(formatPoundOunces(0), "0 oz");
+  assert.equal(formatPoundOunces(240), "8 oz");
+});
+
+test("장비 무게는 온스 소수 첫째 자리, 1 lb 부터 파운드 + 온스", () => {
+  assert.equal(formatOunces(450), "15.9 oz");
+  assert.equal(formatOunces(652), "1 lb 7 oz");
+  assert.equal(formatOunces(639), "1 lb 6.5 oz");
+  assert.equal(formatOunces(539), "1 lb 3 oz");
+  assert.equal(formatOunces(1200), "2 lb 10.3 oz");
+  assert.equal(formatOunces(453), "1 lb");
+  assert.equal(formatOunces(85), "3 oz");
+  assert.equal(formatOunces(0), "0 oz");
+  assert.equal(formatOunces(0.01), "<0.1 oz");
+});
+
+test("온스가 16 으로 찍히지 않는다 (0..20000g 전부)", () => {
+  const isSixteen = (text) => /\b16(\.0)? oz\b/.test(text);
+
+  for (let grams = 0; grams <= 20000; grams += 1) {
+    const item = formatOunces(grams);
+    const total = formatPoundOunces(grams);
+
+    assert.equal(isSixteen(item), false, `item ${grams}g → ${item}`);
+    assert.equal(isSixteen(total), false, `total ${grams}g → ${total}`);
+  }
 });
 
 test("무게가 없거나 숫자가 아니면 null, 0 은 0", () => {
@@ -276,12 +310,12 @@ test("미리보기 제목·설명·주소", () => {
     url: `${WEB}/bag-share/${BAG_ID}`,
     robots: "noindex, follow",
   });
-  assert.equal(getMeta(BAG, ENGLISH).title, "영알 · 4.35 kg (9.59 lb)");
+  assert.equal(getMeta(BAG, ENGLISH).title, "영알 · 4.35 kg (9 lb 9 oz)");
   assert.equal(getMeta(BAG, ENGLISH).description,
       "4 items · Backpack 0.9 kg · Sleeping bag 0.9 kg · Tent 0.5 kg");
   assert.equal(getMeta(BAG, JAPANESE).title, "영알 · 4.35kg");
   assert.equal(getMeta({...BAG, name: " "}, KOREAN).title, "배낭 · 4.35kg");
-  assert.equal(getMeta({...BAG, name: null}, ENGLISH).title, "Pack · 4.35 kg (9.59 lb)");
+  assert.equal(getMeta({...BAG, name: null}, ENGLISH).title, "Pack · 4.35 kg (9 lb 9 oz)");
   assert.equal(getMeta({...BAG, name: undefined}, JAPANESE).title, "バックパック · 4.35kg");
 });
 
@@ -377,9 +411,16 @@ test("두 단위를 모두 그리고 처음에는 g 이 보인다", async () => 
   const {body} = await request();
 
   assert.match(body, /data-unit="g"/);
-  assert.match(body, /bs-g">4\.35kg<\/span><span class="bs-num bs-oz">9\.59lb</);
-  assert.match(body, /bs-g">539g<\/span><span class="bs-num bs-oz">19oz</);
+  assert.match(body, /bs-g">4\.35kg<\/span><span class="bs-num bs-oz">9 lb 9 oz</);
+  assert.match(body, /bs-g">539g<\/span><span class="bs-num bs-oz">1 lb 3 oz</);
   assert.match((await request({query: {unit: "oz"}})).body, /data-unit="oz"/);
+});
+
+test("1 oz 미만 표기의 < 는 한 번만 이스케이프한다", () => {
+  const body = renderBagBody(buildBagView({...BAG, weight: "10"}, ENGLISH), ENGLISH, "oz");
+
+  assert.match(body, /bs-oz">&lt;1 oz</);
+  assert.doesNotMatch(body, /&amp;lt;/);
 });
 
 test("언어 링크는 unit 을 유지하고 현재 언어를 표시한다", async () => {

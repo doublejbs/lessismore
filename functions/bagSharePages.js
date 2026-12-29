@@ -33,7 +33,7 @@ import {
   formatGrams,
   formatKilograms,
   formatOunces,
-  formatPounds,
+  formatPoundOunces,
   formatPreviewTotal,
   formatPreviewWeight,
   readOptionalWeight,
@@ -579,7 +579,7 @@ export const renderBagBody = (view, language, unit = null) => wrapPage({
     `<div class="bs-summary"><div>` +
     `<p class="bs-label">${escapeHtml(BAG_SHARE_TEXT[language].totalWeight)}</p>` +
     `<p class="bs-total">${renderWeight(
-        formatKilograms(view.totalWeight), formatPounds(view.totalWeight))}</p></div>` +
+        formatKilograms(view.totalWeight), formatPoundOunces(view.totalWeight))}</p></div>` +
     `${renderUnitToggle(language)}</div>` +
     `${renderBreakdown(view.breakdown)}${renderGears(view, language)}`,
   bannerHtml: renderBanner(language),
