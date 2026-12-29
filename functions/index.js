@@ -53,6 +53,7 @@ import {searchPlaces} from "./placeSearch.js";
 import {userCount} from "./userCount.js";
 import {rotateFeedContent} from "./feedRotation.js";
 import {sendWeekendBriefing} from "./weekendBriefing.js";
+import {tripAssistant} from "./tripAssistant.js";
 import {
   revenuecatWebhook,
   onSubscriptionUserDeleted,
@@ -207,4 +208,5 @@ export {
   onSubscriptionUserDeleted,
   rotateFeedContent,
   sendWeekendBriefing,
+  tripAssistant,
 };
