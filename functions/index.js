@@ -22,6 +22,7 @@ import fetch from 'node-fetch';
 import {
   onCommunityPostStatusChanged,
   onCommunityCommentHidden,
+  onCommunityCommentCreated,
   onCommunityUserDeleted,
   cleanupOrphanCommunityImages,
   pruneCommunityCommentPlaceholders,
@@ -163,6 +164,7 @@ export const uploadImageFromUrl = functions.https.onRequest(async (req, res) => 
 export {
   onCommunityPostStatusChanged,
   onCommunityCommentHidden,
+  onCommunityCommentCreated,
   onCommunityUserDeleted,
   cleanupOrphanCommunityImages,
   pruneCommunityCommentPlaceholders,
