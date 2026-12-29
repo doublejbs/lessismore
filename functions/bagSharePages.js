@@ -61,7 +61,8 @@ const SITE_IMAGE_URL = `${WEB_BASE_URL}/og-image.png`;
 const NUMBER_FONT_URL =
   "https://cdn.jsdelivr.net/npm/@fontsource/archivo-narrow/latin-700.css";
 
-const BAG_FIELDS = ["shared", "userId", "name", "weight", "startDate", "endDate", "gears"];
+const BAG_FIELDS = ["shared", "userId", "name", "weight", "startDate", "endDate", "gears",
+  "gearRoles"];
 const GEAR_FIELDS = ["name", "nameKorean", "nameJapanese", "company", "companyKorean",
   "weight", "category", "color", "colorKorean"];
 const CATALOG_FIELDS = ["name", "nameKorean", "nameJapanese", "color", "colorKorean"];
@@ -90,7 +91,16 @@ const BASE_GROUPS = ["backpack", "tent", "sleeping_bag", "mat"];
 const PALETTE = ["#4A90E2", "#50C878", "#FFD700", "#FF6B6B",
   "#9B59B6", "#FF8C00", "#20B2AA", "#FF69B4"];
 
+const FOOD_KEY = "food";
+
 const PREVIEW_GROUP_LIMIT = 3;
+
+// 여행마다 정하는 장비 구분. 앱 GearRole 과 같은 값이다(BS-9).
+const GearRole = Object.freeze({
+  CARRIED: "carried",
+  WORN: "worn",
+  CONSUMABLE: "consumable",
+});
 
 export const BagSharePageState = Object.freeze({
   OK: "ok",
@@ -131,6 +141,8 @@ const BAG_SHARE_STYLE = `<style id="bag-share-style">
       .bs-summary { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 16px; margin-top: 20px; }
       .bs-label { font-size: 13px; line-height: 18px; letter-spacing: 0.1px; color: #767676; }
       #${STATIC_ROOT_ID} .bs-total { margin-top: 2px; font-size: 30px; line-height: 34px; }
+      #${STATIC_ROOT_ID} .bs-roles { margin-top: 8px; }
+      .bs-roles > span { display: inline-block; }
       .bs-units { display: flex; margin-bottom: -4px; }
       #${STATIC_ROOT_ID} .bs-units button { display: flex; align-items: center; min-width: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; color: #1A1A1A; font: inherit; cursor: pointer; }
       .bs-units span { display: flex; align-items: center; min-height: 36px; padding: 6px 12px; background: #F2F2F2; font-weight: 600; white-space: nowrap; }
@@ -358,13 +370,27 @@ const getDisplayColor = (gear, language) => {
   return hasHangul(color) ? "" : color;
 };
 
+const isGearRole = (value) => Object.values(GearRole).includes(value);
+
+// 정한 값이 없거나 모르는 값이면 음식만 소모품이다.
+const getGearRole = (role, groupKey) => {
+  if (isGearRole(role)) {
+    return role;
+  }
+
+  return groupKey === FOOD_KEY ? GearRole.CONSUMABLE : GearRole.CARRIED;
+};
+
 const toGearRow = (gear, language) => {
+  const groupKey = getCategoryGroup(readString(gear.category)).key;
+
   return {
     name: getDisplayName(gear, language) || BAG_SHARE_TEXT[language].unnamedGear,
     brand: getDisplayBrand(gear, language),
     color: getDisplayColor(gear, language),
     weight: readOptionalWeight(gear.weight),
-    groupKey: getCategoryGroup(readString(gear.category)).key,
+    groupKey,
+    role: getGearRole(gear.role, groupKey),
   };
 };
 
@@ -386,7 +412,7 @@ export const buildGearGroups = (gears, language) => {
       .map((group) => ({...group, weight: sumWeight(group.rows)}));
 };
 
-// 구성 막대: 배낭·텐트·침낭·매트는 `베이스` 하나로, 무거운 순. 무게를 하나도 모르면 빈 목록.
+// 구성 막대: 배낭·텐트·침낭·매트는 `핵심 장비` 하나로, 무거운 순. 무게를 하나도 모르면 빈 목록.
 export const buildBreakdown = (groups, language) => {
   const total = groups.reduce((sum, group) => sum + group.weight, 0);
 
@@ -416,17 +442,29 @@ export const buildBreakdown = (groups, language) => {
       }));
 };
 
+// 총 무게에서 착용·소모품을 뺀 기본 무게. 저장된 총 무게가 더 작으면 0.
+// 소수 무게를 빼고 남는 오차가 `<1 oz` 로 보이지 않게 0.01g 에서 반올림한다.
+const buildRoleWeights = (groups, totalWeight) => {
+  const sumRole = (role) => groups.reduce((sum, group) =>
+    sum + sumWeight(group.rows.filter((row) => row.role === role)), 0);
+  const wornWeight = sumRole(GearRole.WORN);
+  const consumableWeight = sumRole(GearRole.CONSUMABLE);
+  const restWeight = Math.round((totalWeight - wornWeight - consumableWeight) * 100) / 100;
+
+  return {baseWeight: Math.max(0, restWeight), wornWeight, consumableWeight};
+};
+
 // 읽은 배낭 → 화면이 쓰는 값. 총 무게는 저장값이 먼저고, 읽을 수 없으면 장비 합이다.
 export const buildBagView = (bag, language) => {
   const groups = buildGearGroups(bag.gears, language);
   const storedWeight = readOptionalWeight(bag.weight);
+  const totalWeight = storedWeight === null ? sumWeight(groups) : storedWeight;
 
   return {
     name: readString(bag.name) || BAG_SHARE_TEXT[language].fallbackName,
     period: formatDateRange(bag.startDate, bag.endDate, language),
-    totalWeight: storedWeight === null ?
-      groups.reduce((sum, group) => sum + group.weight, 0) :
-      storedWeight,
+    totalWeight,
+    ...buildRoleWeights(groups, totalWeight),
     gearCount: groups.reduce((count, group) => count + group.rows.length, 0),
     groups,
     breakdown: buildBreakdown(groups, language),
@@ -518,6 +556,25 @@ const renderUnitToggle = (language) => {
     `aria-label="${escapeHtml(BAG_SHARE_TEXT[language].unitLabel)}" hidden>${buttons}</div>`;
 };
 
+const renderTotalWeight = (grams) =>
+  renderWeight(formatKilograms(grams), formatPoundOunces(grams));
+
+// 총 무게 아래 한 줄(BS-9). 착용·소모품이 모두 0 이면 총 무게와 같아 그리지 않는다.
+const renderRoleWeights = (view, language) => {
+  const text = BAG_SHARE_TEXT[language];
+  const parts = [[text.worn, view.wornWeight], [text.consumables, view.consumableWeight]]
+      .filter(([, weight]) => weight > 0);
+
+  if (parts.length === 0) {
+    return "";
+  }
+
+  const piecesHtml = [[text.baseWeight, view.baseWeight], ...parts].map(([label, weight]) =>
+    `<span>${escapeHtml(label)} ${renderTotalWeight(weight)}</span>`).join(" · ");
+
+  return `<p class="bs-roles">${piecesHtml}</p>`;
+};
+
 const renderBreakdown = (breakdown) => {
   if (breakdown.length === 0) {
     return "";
@@ -536,10 +593,20 @@ const renderBreakdown = (breakdown) => {
     `<ul class="bs-legend">${legend}</ul>`;
 };
 
-const renderGearRow = (row) => {
+const getRoleLabel = (role, language) => {
+  const labels = {
+    [GearRole.WORN]: BAG_SHARE_TEXT[language].worn,
+    [GearRole.CONSUMABLE]: BAG_SHARE_TEXT[language].consumable,
+  };
+
+  return labels[role] || "";
+};
+
+const renderGearRow = (row, language) => {
   const pieces = [
     row.weight === null ? "" : renderWeight(formatGrams(row.weight), formatOunces(row.weight)),
     escapeHtml(row.color),
+    escapeHtml(getRoleLabel(row.role, language)),
   ].filter((piece) => piece.length > 0);
 
   return `<li>${row.brand ? `<p class="bs-label">${escapeHtml(row.brand)}</p>` : ""}` +
@@ -563,7 +630,7 @@ const renderGears = (view, language) => {
   const sections = view.groups.map((group) =>
     `<section class="bs-group" id="${getGroupAnchor(group)}">` +
     `<h3 class="bs-group-title">${escapeHtml(group.label)}</h3>` +
-    `<ul>${group.rows.map(renderGearRow).join("")}</ul></section>`).join("");
+    `<ul>${group.rows.map((row) => renderGearRow(row, language)).join("")}</ul></section>`).join("");
 
   return `<div class="bs-sticky">${countHtml}` +
     `<nav class="bs-chips" aria-label="${escapeHtml(text.categories)}">${chips}</nav></div>` +
@@ -578,9 +645,8 @@ export const renderBagBody = (view, language, unit = null) => wrapPage({
     `${view.period ? `<p class="bs-date">${escapeHtml(view.period)}</p>` : ""}` +
     `<div class="bs-summary"><div>` +
     `<p class="bs-label">${escapeHtml(BAG_SHARE_TEXT[language].totalWeight)}</p>` +
-    `<p class="bs-total">${renderWeight(
-        formatKilograms(view.totalWeight), formatPoundOunces(view.totalWeight))}</p></div>` +
-    `${renderUnitToggle(language)}</div>` +
+    `<p class="bs-total">${renderTotalWeight(view.totalWeight)}</p></div>` +
+    `${renderUnitToggle(language)}</div>${renderRoleWeights(view, language)}` +
     `${renderBreakdown(view.breakdown)}${renderGears(view, language)}`,
   bannerHtml: renderBanner(language),
   footerHtml: renderFooter(language),
@@ -778,6 +844,20 @@ const fillCatalogNames = async (firestore, documents, language, timeoutMs) => {
   }
 };
 
+// 배낭에 저장된 장비 구분. 없거나 모르는 값이면 null(기본값은 화면 값을 만들 때 정한다).
+const readStoredRole = (gearRoles, gearId) => {
+  const isReadable = gearRoles !== null && typeof gearRoles === "object" &&
+    Object.hasOwn(gearRoles, gearId);
+
+  return isReadable && isGearRole(gearRoles[gearId]) ? gearRoles[gearId] : null;
+};
+
+const attachRole = ({id, data}, gearRoles) => {
+  const role = readStoredRole(gearRoles, id);
+
+  return role === null ? data : {...data, role};
+};
+
 // 공유한 배낭과 장비의 표시 필드만. 없거나 공유하지 않았으면 null, 읽기 실패는 던진다.
 export const createSharedBagReader = ({
   getFirestore = () => admin.firestore(),
@@ -796,9 +876,12 @@ export const createSharedBagReader = ({
     // 보충은 위 제한 시간 밖에서 따로 잰다. 늦어도 배낭 읽기 실패(503)가 되지 않는다.
     const documents = await fillCatalogNames(
         firestore, result.documents, language, catalogTimeoutMs);
-    const {name, weight, startDate, endDate} = result.bag;
+    const {name, weight, startDate, endDate, gearRoles} = result.bag;
 
-    return {name, weight, startDate, endDate, gears: documents.map(({data}) => data)};
+    return {
+      name, weight, startDate, endDate,
+      gears: documents.map((document) => attachRole(document, gearRoles)),
+    };
   };
 
 // --- 처리기 ---
