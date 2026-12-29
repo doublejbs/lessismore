@@ -23,6 +23,9 @@ export const BAG_SHARE_TEXT = Object.freeze({
     errorTitle: "배낭을 불러오지 못했어요",
     errorBody: "잠시 뒤에 다시 시도해 주세요.",
     retry: "다시 시도",
+    bannerBody: "배낭 무게를 재는 백패킹 앱",
+    bannerInstall: "설치",
+    bannerClose: "배너 닫기",
   },
   [ENGLISH]: {
     languageLabel: "Language",
@@ -40,6 +43,9 @@ export const BAG_SHARE_TEXT = Object.freeze({
     errorTitle: "We couldn't load this pack",
     errorBody: "Please try again in a moment.",
     retry: "Try again",
+    bannerBody: "Pack weight app for backpackers",
+    bannerInstall: "Get app",
+    bannerClose: "Close banner",
   },
   [JAPANESE]: {
     languageLabel: "言語",
@@ -57,6 +63,9 @@ export const BAG_SHARE_TEXT = Object.freeze({
     errorTitle: "バックパックを読み込めませんでした",
     errorBody: "しばらくしてからもう一度お試しください。",
     retry: "再読み込み",
+    bannerBody: "ザックの重量がわかる登山アプリ",
+    bannerInstall: "入手",
+    bannerClose: "バナーを閉じる",
   },
 });
 

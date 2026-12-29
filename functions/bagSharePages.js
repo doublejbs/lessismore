@@ -15,7 +15,13 @@ import {
   truncateDescription,
 } from "./campSpotPages.js";
 import {withTimeout} from "./asyncLoader.js";
-import {GEAR_LANGUAGES, GearLanguage, hasHangul, isValidGearKey} from "./gearKeys.js";
+import {
+  GEAR_COLLECTION,
+  GEAR_LANGUAGES,
+  GearLanguage,
+  hasHangul,
+  isValidGearKey,
+} from "./gearKeys.js";
 import {GEAR_TEXT, getGroupLabel} from "./gearPageText.js";
 import {prepareTemplate} from "./gearPages.js";
 import {getDisplayBrand, getDisplayName} from "./gearProductName.js";
@@ -41,6 +47,7 @@ import {
 const REGION = "asia-northeast3";
 const MAX_INSTANCES = 10;
 const READ_TIMEOUT_MS = 5000;
+const CATALOG_READ_TIMEOUT_MS = 1500;
 const GEAR_READ_CHUNK_SIZE = 100;
 
 // 언어가 헤더로 갈리고 공유를 끄면 바로 닫혀야 한다(BS-1).
@@ -57,14 +64,21 @@ const NUMBER_FONT_URL =
 const BAG_FIELDS = ["shared", "userId", "name", "weight", "startDate", "endDate", "gears"];
 const GEAR_FIELDS = ["name", "nameKorean", "nameJapanese", "company", "companyKorean",
   "weight", "category", "color", "colorKorean"];
+const CATALOG_FIELDS = ["name", "nameKorean", "nameJapanese", "color", "colorKorean"];
 
 // 스토어 링크(docs/landing/StoreCampaignLinks.md 형식, 캠페인 bag_share).
 const APP_STORE_URL =
   "https://apps.apple.com/app/apple-store/id6751174681?pt=129546318&ct=bag_share&mt=8";
-const PLAY_STORE_URL =
+const getPlayStoreUrl = (medium) =>
   "https://play.google.com/store/apps/details?id=com.doublejbs.useless" +
-  "&referrer=utm_source%3Dlessismore_web%26utm_medium%3Dserver_page" +
+  `&referrer=utm_source%3Dlessismore_web%26utm_medium%3D${medium}` +
   "%26utm_campaign%3Dbag_share";
+const PLAY_STORE_URL = getPlayStoreUrl("server_page");
+const BANNER_PLAY_STORE_URL = getPlayStoreUrl("banner");
+
+// 웹 배너(src/components/AndroidAppBannerView.tsx)와 같은 저장 값·기간.
+const BANNER_STORAGE_KEY = "app-banner-dismissed";
+const BANNER_DISMISS_MS = 7 * 24 * 60 * 60 * 1000;
 
 // 앱 BagDetailFilterManager 의 칩 순서.
 const GROUP_ORDER = ["backpack", "tent", "sleeping_bag", "mat", "lantern", "cooking",
@@ -97,6 +111,16 @@ const BAG_SHARE_STYLE = `<style id="bag-share-style">
       #${STATIC_ROOT_ID} ul { list-style: none; }
       .bs-num { font-family: 'Archivo Narrow', 'Pretendard', sans-serif; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
       #${STATIC_ROOT_ID}[data-unit="g"] .bs-oz, #${STATIC_ROOT_ID}[data-unit="oz"] .bs-g { display: none; }
+      .bs-banner { margin: 0 calc(50% - 50vw); background: #F2F2F2; }
+      .bs-banner-inner { display: flex; flex-wrap: wrap; align-items: center; max-width: 608px; margin: 0 auto; padding: 8px 24px 8px 8px; }
+      #${STATIC_ROOT_ID} .bs-banner button { display: flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; background: none; color: #1A1A1A; cursor: pointer; }
+      #${STATIC_ROOT_ID} .bs-banner button:focus-visible { outline: 2px solid #1A1A1A; outline-offset: -4px; }
+      .bs-banner img { flex: none; width: 40px; height: 40px; margin-right: 12px; border-radius: 8px; }
+      .bs-banner-text { flex: 1 1 6em; min-width: 0; margin-right: 12px; }
+      #${STATIC_ROOT_ID} .bs-banner-name { font-size: 14px; line-height: 20px; font-weight: 600; }
+      #${STATIC_ROOT_ID} .bs-banner-body { font-size: 13px; line-height: 18px; color: #555555; }
+      .bs-install { display: inline-flex; flex: none; margin-left: auto; align-items: center; justify-content: center; min-height: 44px; padding: 8px 16px; border-radius: 999px; white-space: nowrap; }
+      #${STATIC_ROOT_ID} .bs-install { background: #C8F244; color: #1A1A1A; font-weight: 600; text-decoration: none; }
       .bs-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; padding: 8px 0; }
       .bs-wordmark { display: flex; align-items: center; min-height: 44px; margin-left: -8px; }
       .bs-languages { display: flex; gap: 4px; margin-right: -6px; }
@@ -143,6 +167,28 @@ const BAG_SHARE_STYLE = `<style id="bag-share-style">
       .bs-stores { display: flex; flex-wrap: wrap; gap: 0 16px; }
       #${STATIC_ROOT_ID} .bs-stores a { display: inline-flex; align-items: center; min-height: 44px; color: #555555; text-decoration: underline; text-underline-offset: 3px; }
     </style>`;
+
+// 배너 바로 뒤에서 실행한다 — 휴대폰이고 7일 안에 닫지 않았으면 본문을 그리기 전에 보인다(BS-8).
+// iPadOS 는 Macintosh 로 알리므로 터치로 가른다.
+const BANNER_SCRIPT = `<script>
+      (function () {
+        var banner = document.currentScript.previousElementSibling;
+        var agent = navigator.userAgent || '';
+        var isApple = /iPhone|iPad|iPod/i.test(agent) ||
+          (/Macintosh/i.test(agent) && navigator.maxTouchPoints > 1);
+        var platform = /Android/i.test(agent) ? 'android' : isApple ? 'ios' : null;
+        if (!platform) { return; }
+        var elapsed = -1;
+        try { elapsed = Date.now() - Number(window.localStorage.getItem('${BANNER_STORAGE_KEY}')); } catch (error) { elapsed = -1; }
+        if (elapsed >= 0 && elapsed < ${BANNER_DISMISS_MS}) { return; }
+        banner.querySelector('[data-platform="' + platform + '"]').hidden = false;
+        banner.querySelector('button').addEventListener('click', function () {
+          banner.hidden = true;
+          try { window.localStorage.setItem('${BANNER_STORAGE_KEY}', String(Date.now())); } catch (error) { /* 이번 화면에서만 닫는다 */ }
+        });
+        banner.hidden = false;
+      })();
+    </script>`;
 
 // 본문보다 먼저 단위를 정한다 — 그린 뒤에 고르면 g 이 잠깐 보인다.
 // 순서: ?unit → 이전에 고른 값 → en-US 면 oz → g(BS-4).
@@ -427,11 +473,34 @@ const renderFooter = (language) =>
   `<div class="bs-stores"><a href="${escapeHtml(APP_STORE_URL)}">App Store</a>` +
   `<a href="${escapeHtml(PLAY_STORE_URL)}">Google Play</a></div></footer>`;
 
+const renderBannerLink = (platform, url, label) =>
+  `<a class="bs-install" data-platform="${platform}" href="${escapeHtml(url)}" hidden>` +
+  `${escapeHtml(label)}</a>`;
+
+// 휴대폰 앱 설치 배너. 숨긴 채로 그리고 스크립트가 기기에 맞는 버튼과 함께 보인다.
+const renderBanner = (language) => {
+  const text = BAG_SHARE_TEXT[language];
+
+  return `<aside class="bs-banner" aria-label="useless" hidden><div class="bs-banner-inner">` +
+    `<button type="button" aria-label="${escapeHtml(text.bannerClose)}">` +
+    `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" ` +
+    `stroke-width="1.75" stroke-linecap="round" aria-hidden="true">` +
+    `<path d="M1.5 1.5l11 11M12.5 1.5l-11 11" /></svg></button>` +
+    `<img src="/icon.png" alt="" width="40" height="40" />` +
+    `<div class="bs-banner-text"><p class="bs-banner-name">useless</p>` +
+    `<p class="bs-banner-body">${escapeHtml(text.bannerBody)}</p></div>` +
+    renderBannerLink("android", BANNER_PLAY_STORE_URL, text.bannerInstall) +
+    renderBannerLink("ios", APP_STORE_URL, text.bannerInstall) +
+    `</div></aside>${BANNER_SCRIPT}`;
+};
+
 // data-bag-share-state: ok·not-found·error. SPA 라우트(BagShareRouteView)는 이 본문이 있으면 그리지 않는다.
-const wrapPage = ({language, unit, state, mainHtml, footerHtml = "", scriptHtml = ""}) =>
+const wrapPage = ({
+  language, unit, state, mainHtml, bannerHtml = "", footerHtml = "", scriptHtml = "",
+}) =>
   `<div id="${STATIC_ROOT_ID}" data-bag-share-state="${state}" ` +
   `data-unit="${unit || WeightUnit.GRAM}">` +
-  `${scriptHtml ? UNIT_SCRIPT : ""}${renderHeader(language, unit)}` +
+  `${bannerHtml}${scriptHtml ? UNIT_SCRIPT : ""}${renderHeader(language, unit)}` +
   `<main>${mainHtml}</main>${footerHtml}${scriptHtml}</div>`;
 
 const renderWeight = (gramText, ounceText) =>
@@ -513,6 +582,7 @@ export const renderBagBody = (view, language, unit = null) => wrapPage({
         formatKilograms(view.totalWeight), formatPounds(view.totalWeight))}</p></div>` +
     `${renderUnitToggle(language)}</div>` +
     `${renderBreakdown(view.breakdown)}${renderGears(view, language)}`,
+  bannerHtml: renderBanner(language),
   footerHtml: renderFooter(language),
   scriptHtml: PAGE_SCRIPT,
 });
@@ -616,7 +686,22 @@ const chunk = (values, size) =>
   Array.from({length: Math.ceil(values.length / size)}, (_, index) =>
     values.slice(index * size, (index + 1) * size));
 
-const loadSharedBag = async (firestore, id) => {
+// 있는 문서만 [{id, data}] 로.
+const readDocuments = async (firestore, collection, ids, fieldMask) => {
+  const chunks = await Promise.all(chunk(ids, GEAR_READ_CHUNK_SIZE).map(async (chunkIds) => {
+    const snapshots = await firestore.getAll(
+        ...chunkIds.map((id) => collection.doc(id)), {fieldMask});
+
+    return chunkIds
+        .map((id, index) => ({id, snapshot: snapshots[index]}))
+        .filter(({snapshot}) => snapshot.exists)
+        .map(({id, snapshot}) => ({id, data: snapshot.data()}));
+  }));
+
+  return chunks.reduce((all, documents) => all.concat(documents), []);
+};
+
+const readBagDocuments = async (firestore, id) => {
   const [snapshot] = await firestore.getAll(
       firestore.collection("bag").doc(id), {fieldMask: BAG_FIELDS});
   const bag = snapshot.exists ? snapshot.data() : null;
@@ -632,40 +717,100 @@ const loadSharedBag = async (firestore, id) => {
     throw new Error("shared bag has no owner");
   }
 
-  const chunks = await Promise.all(chunk(gearIds, GEAR_READ_CHUNK_SIZE).map((ids) => {
-    const collection = firestore.collection("users").doc(bag.userId).collection("gears");
+  const documents = gearIds.length > 0 ?
+    await readDocuments(firestore,
+        firestore.collection("users").doc(bag.userId).collection("gears"),
+        gearIds, GEAR_FIELDS) :
+    [];
 
-    return firestore.getAll(
-        ...ids.map((gearId) => collection.doc(gearId)), {fieldMask: GEAR_FIELDS});
-  }));
+  return {bag, documents};
+};
+
+// --- 카탈로그 이름 보충(BS-3). 영어·일본어에서 한글 이름·색상만 바꾼다 ---
+
+const hasHangulName = (gear, language) => hasHangul(getDisplayName(gear, language));
+
+const getColorText = (gear) => readString(gear.color) || readString(gear.colorKorean);
+
+// 주인이 고친 이름·색상은 카탈로그의 한글 값과 달라서 그대로 남는다.
+export const fillFromCatalog = (gear, catalog, language) => {
+  const getKoreanName = (source) => readString(source.nameKorean) || readString(source.name);
+  const catalogName = getDisplayName(catalog, language);
+  const catalogColor = readString(catalog.color);
+  const isNameFilled = hasHangulName(gear, language) &&
+    getKoreanName(gear) === getKoreanName(catalog) &&
+    catalogName.length > 0 && !hasHangul(catalogName);
+  const isColorFilled = hasHangul(getColorText(gear)) &&
+    getColorText(gear) === readString(catalog.colorKorean) &&
+    catalogColor.length > 0 && !hasHangul(catalogColor);
 
   return {
-    name: bag.name,
-    weight: bag.weight,
-    startDate: bag.startDate,
-    endDate: bag.endDate,
-    gears: chunks.reduce((all, snapshots) => all.concat(snapshots), [])
-        .filter((gear) => gear.exists)
-        .map((gear) => gear.data()),
+    ...gear,
+    ...(isNameFilled ? {name: catalogName, nameJapanese: catalogName} : {}),
+    ...(isColorFilled ? {color: catalogColor} : {}),
   };
+};
+
+// 읽지 못하면 원래 이름으로 그린다. 던지지 않는다.
+const fillCatalogNames = async (firestore, documents, language, timeoutMs) => {
+  const ids = language === GearLanguage.KOREAN ? [] : documents
+      .filter(({data}) => hasHangulName(data, language) || hasHangul(getColorText(data)))
+      .map(({id}) => id);
+
+  if (ids.length === 0) {
+    return documents;
+  }
+
+  try {
+    const entries = await withTimeout(
+        readDocuments(firestore, firestore.collection(GEAR_COLLECTION), ids, CATALOG_FIELDS),
+        timeoutMs, "gear catalog read");
+    const catalogById = new Map(entries.map(({id, data}) => [id, data]));
+
+    return documents.map(({id, data}) => ({
+      id,
+      data: catalogById.has(id) ? fillFromCatalog(data, catalogById.get(id), language) : data,
+    }));
+  } catch (error) {
+    logger.warn("bagSharePages catalog read failed", {error: error.message});
+
+    return documents;
+  }
 };
 
 // 공유한 배낭과 장비의 표시 필드만. 없거나 공유하지 않았으면 null, 읽기 실패는 던진다.
 export const createSharedBagReader = ({
-  getFirestore = () => admin.firestore(), timeoutMs = READ_TIMEOUT_MS,
+  getFirestore = () => admin.firestore(),
+  timeoutMs = READ_TIMEOUT_MS,
+  catalogTimeoutMs = CATALOG_READ_TIMEOUT_MS,
 } = {}) =>
-  (id) => withTimeout(loadSharedBag(getFirestore(), id), timeoutMs, "shared bag read");
+  async (id, language = GearLanguage.KOREAN) => {
+    const firestore = getFirestore();
+    const result = await withTimeout(
+        readBagDocuments(firestore, id), timeoutMs, "shared bag read");
+
+    if (!result) {
+      return null;
+    }
+
+    // 보충은 위 제한 시간 밖에서 따로 잰다. 늦어도 배낭 읽기 실패(503)가 되지 않는다.
+    const documents = await fillCatalogNames(
+        firestore, result.documents, language, catalogTimeoutMs);
+    const {name, weight, startDate, endDate} = result.bag;
+
+    return {name, weight, startDate, endDate, gears: documents.map(({data}) => data)};
+  };
 
 // --- 처리기 ---
 
 export const createBagShareHandler = ({readTemplate, readSharedBag}) => {
-  const readBag = async (id) => {
+  const readBag = async (id, language) => {
     if (!id) {
       return {bag: null, isFailed: false};
     }
 
     try {
-      return {bag: await readSharedBag(id), isFailed: false};
+      return {bag: await readSharedBag(id, language), isFailed: false};
     } catch (error) {
       // 배낭 이름·주소는 남기지 않는다.
       logger.error("bagSharePages read failed", {error: error.message});
@@ -690,7 +835,7 @@ export const createBagShareHandler = ({readTemplate, readSharedBag}) => {
     const language = resolveLanguage(query.lang, (req.headers || {})["accept-language"]);
     const unit = resolveUnit(query.unit);
     const id = parseBagShareId(req.path);
-    const [template, {bag, isFailed}] = await Promise.all([readTemplate(), readBag(id)]);
+    const [template, {bag, isFailed}] = await Promise.all([readTemplate(), readBag(id, language)]);
 
     const getResponse = () => {
       if (isFailed) {
