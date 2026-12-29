@@ -24,18 +24,22 @@ const HANGUL_PATTERN = /[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7A3]/;
 // eslint-disable-next-line no-control-regex
 const CONTROL_PATTERN = /[\u0000-\u001F\u007F]/;
 
-// 별칭 → 정규 키. 구두점이 없는 쪽을 정규 키로 둔다.
+// 별칭 → 정규 키. 구두점이 없는 쪽을 정규 키로 두고, 카탈로그 오타도 여기서 합친다.
 const BRAND_ALIASES = new Map([
   ["arc'teryx", "arcteryx"],
   ["snow-peak", "snowpeak"],
   ["therm-a-rest", "thermarest"],
+  ["westen-mountaineering", "western-mountaineering"],
 ]);
 
-// 별칭으로 합친 브랜드의 영문 표기(브랜드가 스스로 쓰는 철자).
+// 고정하는 영문 표기 — 별칭으로 합친 브랜드의 철자와, 검색하는 이름이 카탈로그 표기와 다른 브랜드.
 export const BRAND_LABELS = new Map([
   ["arcteryx", "Arc'teryx"],
   ["snowpeak", "Snow Peak"],
   ["thermarest", "Therm-a-Rest"],
+  ["western-mountaineering", "Western Mountaineering"],
+  ["hmg", "Hyperlite Mountain Gear"],
+  ["cayl", "CAYL"],
 ]);
 
 // 브랜드 값의 정규 키(소문자, 공백→하이픈). 카탈로그에 `nemo`·`NEMO`,

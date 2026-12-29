@@ -19,6 +19,7 @@ import {
 import {CATEGORY_GROUPS, getCategoryGroup} from "./tripPages.js";
 import {getTripPath} from "./tripSitemap.js";
 import {createLruCache, withTimeout} from "./asyncLoader.js";
+import {loadProductPreview, readPreviewImageUrl} from "./gearProductPreview.js";
 import {
   GEAR_SITEMAP_CACHE_CONTROL,
   getGearSitemapPaths,
@@ -44,8 +45,10 @@ import {
   countDistinct,
   formatNumber,
   formatWeightRange,
+  getBrandLabel,
   getColorCandidates,
   getDisplayBrand,
+  getLabeledProductName,
   getProductName,
   getSizeCandidates,
   getWeightRange,
@@ -102,10 +105,10 @@ const IN_QUERY_LIMIT = 30;
 const PUBLIC_TRIP_FIELDS = ["name", "locationName", "campSpotName",
   "totalWeight", "nights", "month", "hidden", "sharedAt"];
 
-// 이미지·쿠팡 주소·사용자 정보는 처음부터 읽지 않는다(GP-1).
+// 제품 링크 미리보기만 읽고 일반 이미지·쿠팡 주소·사용자 정보는 제외한다(GP-1, GP-11).
 const PRODUCT_FIELDS = ["name", "nameKorean", "nameJapanese", "company",
   "companyKorean", "category", "weight", "color", "colorKorean", "size",
-  "sizeKorean", "groupId", "isCustom", "specs", "productUrl"];
+  "sizeKorean", "groupId", "isCustom", "specs", "productUrl", "productImageUrl"];
 
 // 스토어 링크(docs/landing/StoreCampaignLinks.md 형식, 캠페인 gear_page).
 const APP_STORE_URL =
@@ -150,6 +153,9 @@ const GEAR_STYLE = `<style id="gear-page-style">
       #${STATIC_ROOT_ID} .gp-row:hover .gp-name { text-decoration: underline; }
       .gp-row-meta { display: block; font-size: 14px; line-height: 20px; margin-top: 2px; font-variant-numeric: tabular-nums; }
       .gp-more { font-size: 14px; line-height: 20px; margin: 8px 0 0; }
+      #${STATIC_ROOT_ID} .gp-product-preview { display: flex; align-items: center; gap: 12px; min-height: 48px; margin-top: 12px; padding: 8px; background: #F2F2F2; border-radius: 12px; text-decoration: none; }
+      .gp-product-preview img { width: 72px; height: 72px; flex: 0 0 72px; object-fit: cover; border-radius: 8px; }
+      #${STATIC_ROOT_ID} .gp-product-preview:hover span { text-decoration: underline; }
       .gp-stores { display: flex; flex-wrap: wrap; gap: 12px; margin: 24px 0 0; }
       #${STATIC_ROOT_ID} .gp-cta { display: inline-flex; align-items: center; min-height: 48px; padding: 10px 24px; border-radius: 24px; background: #000000; color: #FFFFFF; font-size: 16px; font-weight: 600; text-decoration: none; }
       .gp-footer { margin-top: 48px; padding: 16px 0 32px; border-top: 1px solid #EDEDED; font-size: 14px; line-height: 20px; color: #555555; }
@@ -214,11 +220,14 @@ export const parseGearPath = (path) => {
 const summarizeProduct = (key, variants, language) => {
   const [first] = variants;
   const category = readString(first.category);
+  const name = getProductName(variants, language);
 
   return {
     key,
-    name: getProductName(variants, language),
+    name,
     brand: getDisplayBrand(first, language),
+    brandLabel: getBrandLabel(first, language),
+    titleName: getLabeledProductName(first, name, language),
     category,
     groupKey: getCategoryGroup(category).key,
     range: getWeightRange(variants),
@@ -415,7 +424,8 @@ const renderFooter = (language) => {
 
   return `<footer class="gp-footer"><p>${escapeHtml(text.siteIntro)}</p>` +
     `<div class="gp-footer-links">${link(text.homePath, text.homeLabel)}` +
-    `${link(getGearIndexPath(language), text.allBrands)}</div></footer>`;
+    `${link(getGearIndexPath(language), text.allBrands)}` +
+    `${link(text.lighterPackPath, text.lighterPackLabel)}</div></footer>`;
 };
 
 // 행 전체가 링크다 — 이름만 링크면 누를 높이가 44px 에 못 미친다.
@@ -521,14 +531,25 @@ const renderTripsSection = (trips, language) => {
     `<ul class="gp-list">${rows}</ul></section>`;
 };
 
+const renderProductPreview = (productUrl, imageUrl, label) => {
+  if (!productUrl) {
+    return "";
+  }
+
+  return `<a class="gp-product-preview" href="${escapeHtml(productUrl)}" ` +
+    `rel="nofollow noopener" target="_blank">` +
+    (imageUrl ? `<img src="${escapeHtml(imageUrl)}" alt="" loading="lazy" />` : "") +
+    `<span>${escapeHtml(label)}</span></a>`;
+};
+
 const renderProductBody = ({product, variants, trips, related, rating, language,
-  languages, lead, categoryLabel, company}) => {
+  languages, lead, categoryLabel, company, previewImage}) => {
   const text = GEAR_TEXT[language];
   const getPath = (entry) => getGearPath(entry, product.key);
   const hasBrandPage = isValidGearKey(company);
-  const brandHtml = hasBrandPage ?
-    link(getGearBrandPath(language, company), product.brand) :
-    escapeHtml(product.brand);
+  const renderBrand = (label) => hasBrandPage ?
+    link(getGearBrandPath(language, company), label) :
+    escapeHtml(label);
   const weight = formatWeightRange(product.range);
   const productUrl = variants.map((gear) => readProductUrl(gear.productUrl))
       .find((url) => url.length > 0);
@@ -538,7 +559,7 @@ const renderProductBody = ({product, variants, trips, related, rating, language,
     language,
   });
   const facts = [
-    product.brand ? renderFactRow(text.brand, brandHtml) : "",
+    product.brand ? renderFactRow(text.brand, renderBrand(product.brandLabel)) : "",
     renderFactRow(text.category, escapeHtml(categoryLabel)),
     renderFactRow(text.weight, escapeHtml(weight || text.noWeight)),
     rating ?
@@ -548,7 +569,7 @@ const renderProductBody = ({product, variants, trips, related, rating, language,
   ].join("");
   const crumbs = [
     link(getGearIndexPath(language), text.allBrands),
-    product.brand ? brandHtml : "",
+    product.brand ? renderBrand(product.brand) : "",
   ].filter((crumb) => crumb.length > 0).join(" › ");
 
   return wrapMain(
@@ -558,10 +579,7 @@ const renderProductBody = ({product, variants, trips, related, rating, language,
       (weight ? `<p class="gp-weight">${escapeHtml(weight)}</p>` : "") +
       `<section class="gp-section"><table class="gp-table gp-facts"><tbody>` +
       `${facts}</tbody></table>` +
-      (productUrl ?
-        `<p class="gp-more"><a href="${escapeHtml(productUrl)}" ` +
-        `rel="nofollow noopener" target="_blank">${escapeHtml(text.productLink)}</a></p>` :
-        "") +
+      renderProductPreview(productUrl, previewImage, text.productLink) +
       `</section>` +
       renderVariantTable(variants, language) +
       (specRows.length > 0 ?
@@ -729,7 +747,7 @@ export const buildProductResponse = ({template, language, key, result, catalog})
     language,
     isPartial: catalog === null || result.ratings === null || result.trips === null,
     meta: {
-      title: `${text.productTitle(fullName)}${SITE_SUFFIX}`,
+      title: `${text.productTitle(product.titleName)}${SITE_SUFFIX}`,
       description,
       url,
       robots: languages.includes(language) ? ROBOTS_INDEX : ROBOTS_NOINDEX,
@@ -752,6 +770,7 @@ export const buildProductResponse = ({template, language, key, result, catalog})
       lead,
       categoryLabel,
       company,
+      previewImage: result.previewImage || "",
     }),
   });
 };
@@ -771,12 +790,13 @@ export const buildBrandResponse = ({template, language, company, catalog}) => {
   const text = GEAR_TEXT[language];
   const {languages} = entry;
   const brand = getDisplayBrand(entry, language);
+  const brandLabel = getBrandLabel(entry, language);
   const products = catalog.productsByBrand.get(company)
       .map((product) => toListProduct(product, brand, language))
       .sort(createProductComparator(language));
   const shown = products.slice(0, MAX_BRAND_PRODUCTS);
   const getPath = (pathLanguage) => getGearBrandPath(pathLanguage, company);
-  const lead = text.brandSentence(brand, formatNumber(products.length));
+  const lead = text.brandSentence(brandLabel, formatNumber(products.length));
   const sections = CATEGORY_GROUPS
       .map((group) => ({
         group,
@@ -788,7 +808,7 @@ export const buildBrandResponse = ({template, language, company, catalog}) => {
         `${escapeHtml(getGroupLabel(group.key, language))}</h2>` +
         `${renderProductList(items, language)}</section>`)
       .join("");
-  const title = text.brandTitle(brand);
+  const title = text.brandTitle(brandLabel);
 
   return buildPageResponse({
     template,
@@ -814,6 +834,7 @@ export const buildBrandResponse = ({template, language, company, catalog}) => {
 };
 
 // 브랜드 목록. catalog 가 null 이면 503. 제품 수는 중복을 뺀 대표 제품 기준이다.
+// 정렬은 병기하지 않은 이름(label)으로 한다.
 export const buildIndexResponse = ({template, language, catalog}) => {
   if (catalog === null) {
     return buildGearReadErrorResponse(template, language);
@@ -833,7 +854,7 @@ export const buildIndexResponse = ({template, language, catalog}) => {
   const rows = brands.map((entry) =>
     renderRow(
         getGearBrandPath(language, entry.key),
-        entry.label,
+        getBrandLabel(entry, language),
         text.productCount(entry.productCount),
     )).join("");
 
@@ -1111,7 +1132,9 @@ const redirect = (res, path) => {
 
 // 요청 처리기. 읽는 쪽을 주입받아 테스트가 Firestore·Storage 없이 상태와 캐시를 확인한다.
 // readCatalog(waitMs) → 카탈로그 요약|null, readProduct(key) → {documents, ratings, error}.
-export const createGearHandler = ({readTemplate, readCatalog, readProduct}) => {
+export const createGearHandler = ({
+  readTemplate, readCatalog, readProduct, readPreview = loadProductPreview,
+}) => {
   const handleProduct = async (res, {language, key}) => {
     const [template, catalog, result] = await Promise.all([
       readTemplate(),
@@ -1122,6 +1145,23 @@ export const createGearHandler = ({readTemplate, readCatalog, readProduct}) => {
 
     if (redirectPath) {
       redirect(res, redirectPath);
+
+      return;
+    }
+
+    const variant = result.documents
+        .map((document) => document.data)
+        .filter(isUsableVariant)
+        .find((gear) => readProductUrl(gear.productUrl));
+
+    if (!result.error && variant) {
+      const productUrl = readProductUrl(variant.productUrl);
+      const storedImage = readPreviewImageUrl(variant.productImageUrl, productUrl);
+      const previewImage = storedImage || await readPreview(productUrl);
+
+      sendHtml(res, buildProductResponse({
+        template, language, key, result: {...result, previewImage}, catalog,
+      }));
 
       return;
     }

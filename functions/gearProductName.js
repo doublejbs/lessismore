@@ -3,6 +3,7 @@ import {
   BRAND_LABELS,
   GearLanguage,
   getBrandKey,
+  hasHangul,
   readGearWeight,
 } from "./gearKeys.js";
 
@@ -140,6 +141,43 @@ export const joinBrandName = (brand, name) => {
   return lowerName === lowerBrand || lowerName.startsWith(`${lowerBrand} `) ?
     name :
     `${brand} ${name}`;
+};
+
+// 대소문자·공백은 무시하되 라틴 단어의 일부(`Onyx` 안의 `On`)는 브랜드로 보지 않는다.
+const includesBrand = (text, brand) => {
+  const letters = [...brand.replace(/\s+/g, "")]
+      .map((letter) => letter.replace(/[\\^$.*+?()[\]{}|/]/, "\\$&"));
+
+  return new RegExp(
+      `(?<![\\p{Script=Latin}\\d])${letters.join("\\s*")}(?![\\p{Script=Latin}\\d])`, "iu",
+  ).test(text);
+};
+
+// 한국어 페이지의 브랜드 표기 `씰슨(SEALSON)` — 한국에서도 브랜드를 영어로 검색한다(GP-1).
+// 병기할 것이 없으면 getDisplayBrand 와 같다.
+export const getBrandLabel = (gear, language) => {
+  const brand = getDisplayBrand(gear, language);
+  const english = formatBrandName(readString(gear.company));
+
+  if (language !== GearLanguage.KOREAN || !hasHangul(brand) ||
+      !english || hasHangul(english) || includesBrand(brand, english)) {
+    return brand;
+  }
+
+  return `${brand}(${english})`;
+};
+
+// 제품 페이지 제목의 이름 — joinBrandName 결과에서 맨 앞 브랜드만 병기 표기로 바꾼다.
+export const getLabeledProductName = (gear, name, language) => {
+  const brand = getDisplayBrand(gear, language);
+  const fullName = joinBrandName(brand, name);
+  const english = formatBrandName(readString(gear.company));
+
+  if (!english || includesBrand(name, english)) {
+    return fullName;
+  }
+
+  return `${getBrandLabel(gear, language)}${fullName.slice(brand.length)}`;
 };
 
 // --- 무게 ---

@@ -21,8 +21,10 @@ import {
 import {
   formatBrandName,
   formatWeightRange,
+  getBrandLabel,
   getDisplayBrand,
   getDisplayName,
+  getLabeledProductName,
   getProductName,
   getWeightRange,
   joinBrandName,
@@ -210,6 +212,46 @@ test("이름이 브랜드로 시작하면 브랜드를 겹쳐 쓰지 않는다",
   assert.equal(joinBrandName("", "Hornet"), "Hornet");
 });
 
+test("영문 브랜드 병기: 한국어에서 한글 브랜드 뒤에만 붙인다", () => {
+  const label = (company, companyKorean, language = KOREAN) =>
+    getBrandLabel({company, companyKorean}, language);
+
+  assert.equal(label("SEALSON", "씰슨"), "씰슨(SEALSON)");
+  assert.equal(label("hmg", "하이퍼라이트"), "하이퍼라이트(Hyperlite Mountain Gear)");
+  assert.equal(label("cayl", "케일"), "케일(CAYL)");
+  assert.equal(label("naturehike", "Naturehike"), "Naturehike");
+  assert.equal(label("naturehike", ""), "Naturehike");
+  assert.equal(label("", "씰슨"), "씰슨");
+  assert.equal(label("제로그램", "제로그램"), "제로그램");
+  assert.equal(label("cayl", "케일 CAYL"), "케일 CAYL");
+  assert.equal(label("", ""), "");
+  assert.equal(label("SEALSON", "씰슨", ENGLISH), "SEALSON");
+  assert.equal(label("SEALSON", "씰슨", JAPANESE), "SEALSON");
+});
+
+test("영문 브랜드 병기: 제품 이름은 맨 앞 브랜드 뒤에 넣고 겹쳐 쓰지 않는다", () => {
+  const getName = (company, companyKorean, name, language = KOREAN) =>
+    getLabeledProductName({company, companyKorean}, name, language);
+
+  assert.equal(getName("SEALSON", "씰슨", "RB36"), "씰슨(SEALSON) RB36");
+  assert.equal(getName("gossamer-gear", "고싸머기어", "고싸머기어 미니 카라비너"),
+      "고싸머기어(Gossamer Gear) 미니 카라비너");
+  assert.equal(getName("cayl", "케일", "케일 CAYL x NB 팩"), "케일 CAYL x NB 팩");
+  assert.equal(getName("cayl", "케일", "cayl 팩"), "케일 cayl 팩");
+  assert.equal(getName("gossamer-gear", "고싸머기어", "GossamerGear 팩"),
+      "고싸머기어 GossamerGear 팩");
+  // 다른 단어의 일부는 브랜드가 아니다.
+  assert.equal(getName("on", "온", "Onyx 텐트"), "온(On) Onyx 텐트");
+  // 정규식 기호가 든 브랜드도 글자 그대로 찾는다.
+  assert.equal(getName("A+B (C)", "가나", "A+B (C) 컵"), "가나 A+B (C) 컵");
+  assert.equal(getName("naturehike", "Naturehike", "클라우드업"), "Naturehike 클라우드업");
+  assert.equal(getName("naturehike", "", "클라우드업"), "Naturehike 클라우드업");
+  assert.equal(getName("", "씰슨", "RB36"), "씰슨 RB36");
+  assert.equal(getName("", "", "RB36"), "RB36");
+  assert.equal(getName("SEALSON", "씰슨", "RB36", ENGLISH), "SEALSON RB36");
+  assert.equal(getName("SEALSON", "씰슨", "RB36", JAPANESE), "SEALSON RB36");
+});
+
 // --- 무게 ---
 
 test("무게 범위: 0·빈 값은 빼고, 같으면 하나만", () => {
@@ -312,6 +354,15 @@ test("색인 기준: 한글 발음을 옮긴 영문 이름은 영어 색인에�
     assert.equal(isRomanizedKoreanName({name, nameKorean}), false, name));
 });
 
+test("바닥글: 같은 언어의 LighterPack 소개 페이지로 연결한다", () => {
+  [["ko", ""], ["en", "/en"], ["ja", "/ja"]].forEach(([language, prefix]) => {
+    const {html} = buildProduct([makeGear()], {language});
+    const footer = html.slice(html.indexOf("<footer"));
+
+    assert.ok(footer.includes(`href="${prefix}/lighterpack-alternative/"`), language);
+  });
+});
+
 test("robots·canonical·hreflang 이 색인 기준을 따른다", () => {
   const korean = buildProduct([makeGear({nameJapanese: undefined})]).html;
 
@@ -342,7 +393,7 @@ test("제품 페이지: 제목·첫 문장·언어가 맞는다", () => {
   assert.equal(korean.status, 200);
   assert.equal(korean.cacheControl, HTML_CACHE);
   assert.match(korean.html, /<html lang="ko">/);
-  assert.match(korean.html, /<title>니모 호넷 오스모 2P 무게·스펙 \| useless<\/title>/);
+  assert.match(korean.html, /<title>니모\(NEMO\) 호넷 오스모 2P 무게·스펙 \| useless<\/title>/);
   assert.match(korean.html, /<h1 class="gp-title">니모 호넷 오스모 2P<\/h1>/);
   assert.match(korean.html, /<p class="gp-lead">니모 호넷 오스모 2P의 무게는 1,180g입니다\.<\/p>/);
   assert.match(korean.html, /name="description" content="니모 호넷 오스모 2P의 무게는 1,180g입니다\."/);
@@ -359,6 +410,35 @@ test("제품 페이지: 제목·첫 문장·언어가 맞는다", () => {
 
   assert.match(japanese, /<html lang="ja">/);
   assert.match(japanese, /<title>NEMO ホーネット オズモ 2P の重量・スペック \| useless<\/title>/);
+});
+
+test("제품 페이지: 영문 브랜드는 제목과 브랜드 행에만 병기한다", () => {
+  const gears = [
+    makeGear({company: "SEALSON", companyKorean: "씰슨", name: "RB36 Fastpack 36L",
+      nameKorean: "RB36 패스트팩 36L", nameJapanese: ""}),
+    // 첫 변형의 표기만 쓴다.
+    makeGear({company: "sealson-kr", companyKorean: "씰슨", name: "RB36 Fastpack 36L",
+      nameKorean: "RB36 패스트팩 36L", nameJapanese: ""}),
+  ];
+  const {html} = buildProduct(gears);
+  const title = "씰슨(SEALSON) RB36 패스트팩 36L 무게·스펙 | useless";
+
+  assert.ok(html.includes(`<title>${title}</title>`));
+  assert.ok(html.includes(`<meta property="og:title" content="${title}"`));
+  assert.ok(html.includes(`<td><a href="/gear/brand/sealson">씰슨(SEALSON)</a></td>`));
+  assert.ok(html.includes(`<h1 class="gp-title">씰슨 RB36 패스트팩 36L</h1>`));
+  assert.ok(html.includes(`name="description" content="씰슨 RB36 패스트팩 36L의 무게는`));
+  // 제목·og:title(·twitter:title)·브랜드 행 말고는 한글 브랜드만 쓴다.
+  assert.equal(html.slice(html.indexOf("<body")).split("SEALSON").length - 1, 1);
+  assert.doesNotMatch(/<script type="application\/ld\+json">.*?<\/script>/s.exec(html)[0], /SEALSON/);
+
+  const english = buildProduct(gears, {language: ENGLISH}).html;
+
+  assert.ok(english.includes("<title>SEALSON RB36 Fastpack 36L Weight &amp; Specs | useless</title>"));
+  assert.doesNotMatch(english, /씰슨|\(SEALSON\)/);
+  assert.doesNotMatch(buildProduct(gears, {language: JAPANESE}).html, /씰슨|\(SEALSON\)/);
+  assert.match(buildProduct([makeGear({company: "A&B", companyKorean: "가나"})]).html,
+      /<title>가나\(A&amp;B\) /);
 });
 
 test("제품 페이지: 무게 범위와 변형 표, 무게 없음 문구", () => {
@@ -597,7 +677,7 @@ test("브랜드 페이지: 카테고리별 목록, 없는 브랜드 404, 요약 
   const page = buildBrandResponse({template: TEMPLATE, language: KOREAN, company: "nemo", catalog});
 
   assert.equal(page.status, 200);
-  assert.match(page.html, /<h1 class="gp-title">니모 장비 무게 목록<\/h1>/);
+  assert.match(page.html, /<h1 class="gp-title">니모\(NEMO\) 장비 무게 목록<\/h1>/);
   assert.match(page.html, /href="\/gear\/nemo_tensor"><span class="gp-name">텐서<\/span><span class="gp-row-meta">400g · 니모 · 매트/);
   assert.match(page.html, /content="index, follow"/);
 
@@ -653,6 +733,27 @@ test("브랜드: 대소문자·공백만 다른 표기를 한 페이지로 모�
   assert.match(buildProduct([makeGear({company: "NEMO"})]).html, /href="\/gear\/brand\/nemo"/);
 });
 
+test("브랜드: 카탈로그 오타를 합치고 영문 표기는 바른 철자로 고정한다", () => {
+  const misspelled = {company: "westen-mountaineering", companyKorean: "웨스턴마운티니어링"};
+  const catalog = buildCatalog(toDocs([
+    makeGear({...misspelled, groupId: "a", name: "UltraLite"}),
+    makeGear({...misspelled, groupId: "b", name: "VersaLite"}),
+    makeGear({...misspelled, company: "Western Mountaineering", groupId: "c", name: "MegaLite"}),
+  ]));
+  const build = (language) => buildBrandResponse({
+    template: TEMPLATE, language, company: "western-mountaineering", catalog,
+  }).html;
+
+  assert.equal(getBrandRedirectPath(KOREAN, "westen-mountaineering"),
+      "/gear/brand/western-mountaineering");
+  assert.deepEqual(catalog.brands.map(({key, productCount}) => [key, productCount]),
+      [["western-mountaineering", 3]]);
+  assert.match(build(ENGLISH), /<h1 class="gp-title">Western Mountaineering Gear Weights<\/h1>/);
+  assert.match(build(KOREAN),
+      /<h1 class="gp-title">웨스턴마운티니어링\(Western Mountaineering\) 장비/);
+  assert.doesNotMatch(build(ENGLISH), /westen/i);
+});
+
 test("시험용 문서(브랜드·이름이 test)는 페이지·목록·사이트맵에 없다", () => {
   const gears = [
     makeGear({company: "Test", groupId: "t1"}),
@@ -664,6 +765,27 @@ test("시험용 문서(브랜드·이름이 test)는 페이지·목록·사이�
   assert.deepEqual(buildCatalog(toDocs(gears)).products, []);
   assert.deepEqual(buildCatalog(toDocs(gears)).brands, []);
   assert.equal(buildProduct([makeGear({name: "Test Pilot Pack"})]).status, 200);
+});
+
+test("브랜드 페이지·목록: 한국어 이름에 영문을 병기하고 제품 행과 정렬은 그대로 둔다", () => {
+  const catalog = buildCatalog(toDocs([
+    makeGear({groupId: "a", company: "zzz", companyKorean: "가나"}),
+    // `가나(ZZZ)` 로 정렬하면 `가나 다` 와 순서가 뒤바뀔 수 있다.
+    makeGear({groupId: "b", company: "aaa", companyKorean: "가나 다"}),
+    makeGear({groupId: "c", company: "bbb", companyKorean: "나라"}),
+  ]));
+  const page = buildBrandResponse({template: TEMPLATE, language: KOREAN, company: "zzz", catalog}).html;
+
+  assert.match(page, /<title>가나\(Zzz\) 장비 무게 목록 \| useless<\/title>/);
+  assert.match(page, /<p class="gp-lead">useless 카탈로그에 있는 가나\(Zzz\) 제품은 1개입니다\./);
+  assert.match(page, /<span class="gp-row-meta">1,180g · 가나 · /);
+
+  const listNames = (language) =>
+    [...buildIndexResponse({template: TEMPLATE, language, catalog}).html
+        .matchAll(/<span class="gp-name">([^<]*)</g)].map((match) => match[1]);
+
+  assert.deepEqual(listNames(KOREAN), ["가나(Zzz)", "가나 다(Aaa)", "나라(Bbb)"]);
+  assert.deepEqual(listNames(ENGLISH), ["Aaa", "Bbb", "Zzz"]);
 });
 
 // --- 목록·사이트맵 ---
@@ -753,7 +875,7 @@ test("변형 조회: groupId 로 찾으면 끝, 없을 때만 문서 id 로 찾�
   assert.equal((await readVariants("nemo_hornet", grouped.collection)).length, 1);
   assert.deepEqual(grouped.calls[0], ["where", "groupId", "==", "nemo_hornet"]);
   assert.deepEqual(grouped.calls.at(-1), ["limit", 60]);
-  assert.doesNotMatch(JSON.stringify(grouped.calls), /imageUrl|coupangUrl|bags/);
+  assert.doesNotMatch(JSON.stringify(grouped.calls), /"imageUrl"|coupangUrl|bags/);
 
   const single = createFakeCollection({byId: makeGear({groupId: ""})});
   const [document] = await readVariants("doc1", single.collection);
@@ -761,8 +883,11 @@ test("변형 조회: groupId 로 찾으면 끝, 없을 때만 문서 id 로 찾�
   assert.deepEqual(single.calls.at(-1), ["doc", "doc1"]);
   assert.equal(document.id, "doc1");
   assert.equal(document.data.weight, 1180);
-  // 단건 읽기에도 이미지·쿠팡 주소·사용자 필드를 남기지 않는다.
-  assert.doesNotMatch(JSON.stringify(document), /SECRET/);
+  // 단건 읽기에도 일반 이미지·쿠팡 주소·사용자 필드를 남기지 않는다(제품 링크 미리보기만 예외, GP-11).
+  const {productImageUrl, ...rest} = document.data;
+
+  assert.equal(productImageUrl, "https://img.example/SECRET-PRODUCT.jpg");
+  assert.doesNotMatch(JSON.stringify(rest), /SECRET/);
 
   assert.deepEqual(await readVariants("none", createFakeCollection({}).collection), []);
 });
@@ -899,6 +1024,11 @@ test("요청 처리: 301 은 변형 id·정규화 전 브랜드", async () => {
   const brand = await callHandler("/gear/brand/Snow%20Peak");
 
   assert.deepEqual([brand.status, brand.location], [301, "/gear/brand/snowpeak"]);
+
+  const misspelled = await callHandler("/en/gear/brand/westen-mountaineering");
+
+  assert.deepEqual([misspelled.status, misspelled.location],
+      [301, "/en/gear/brand/western-mountaineering"]);
 });
 
 test("요청 처리: 404·405·503 과 캐시", async () => {

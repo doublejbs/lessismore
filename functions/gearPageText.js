@@ -14,6 +14,8 @@ export const GEAR_TEXT = Object.freeze({
     homePath: "/",
     homeLabel: "useless 홈",
     siteIntro: "useless는 백패킹 장비를 관리하고 여행을 준비하는 앱이에요.",
+    lighterPackPath: "/lighterpack-alternative/",
+    lighterPackLabel: "LighterPack 목록 가져오기",
     productTitle: (fullName) => `${fullName} 무게·스펙`,
     weightSentence: (fullName, weight) => `${fullName}의 무게는 ${weight}입니다.`,
     // attributes: 값이 갈리는 것의 이름(색상·사이즈). 없으면 범위만 적는다.
@@ -58,6 +60,8 @@ export const GEAR_TEXT = Object.freeze({
     homePath: "/en/",
     homeLabel: "useless home",
     siteIntro: "useless is an app for managing backpacking gear and planning trips.",
+    lighterPackPath: "/en/lighterpack-alternative/",
+    lighterPackLabel: "Import a LighterPack list",
     productTitle: (fullName) => `${fullName} Weight & Specs`,
     weightSentence: (fullName, weight) => `The ${fullName} weighs ${weight}.`,
     rangeSentence: (fullName, weight, attributes) => attributes.length > 0 ?
@@ -106,6 +110,8 @@ export const GEAR_TEXT = Object.freeze({
     homePath: "/ja/",
     homeLabel: "useless ホーム",
     siteIntro: "uselessは、バックパッキングのギアを管理して旅の準備ができるアプリです。",
+    lighterPackPath: "/ja/lighterpack-alternative/",
+    lighterPackLabel: "LighterPackのリストを取り込む",
     productTitle: (fullName) => `${fullName} の重量・スペック`,
     weightSentence: (fullName, weight) => `${fullName}の重量は${weight}です。`,
     rangeSentence: (fullName, weight, attributes) => attributes.length > 0 ?

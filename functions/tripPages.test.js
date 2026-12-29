@@ -480,7 +480,7 @@ test("사이트맵 XML: 박지 항목은 그대로, 공유 여행이 뒤에 붙�
   ];
   const xml = buildSitemapXml([], extra);
 
-  assert.equal((xml.match(/<url>/g) || []).length, 8);
+  assert.equal((xml.match(/<url>/g) || []).length, 11);
   assert.match(xml, /<loc>https:\/\/lessismore-7e070.web.app\/<\/loc>/);
   assert.match(xml,
       /<loc>https:\/\/lessismore-7e070.web.app\/trips\/b1<\/loc>\s*<lastmod>2026-12-05<\/lastmod>/);
@@ -546,5 +546,5 @@ test("사이트맵 응답: 여행 읽기 실패면 박지만 + 짧은 캐시", (
   const failed = buildSitemapResponse([], null);
 
   assert.equal(failed.cacheControl, "public, max-age=60, s-maxage=60");
-  assert.equal((failed.xml.match(/<url>/g) || []).length, 6);
+  assert.equal((failed.xml.match(/<url>/g) || []).length, 9);
 });

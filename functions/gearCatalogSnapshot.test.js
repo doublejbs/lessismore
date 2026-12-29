@@ -126,6 +126,18 @@ test("요약: 제품·대표·브랜드·색인 언어, 별칭 브랜드를 합�
   assert.doesNotMatch(JSON.stringify(summary), /SECRET|http/);
 });
 
+test("요약: 오타 브랜드를 합쳐 중복 제품도 하나로 묶는다", () => {
+  const summary = build(toDocs([
+    makeGear({groupId: "a", company: "western-mountaineering", name: "UltraLite"}),
+    makeGear({groupId: "b", company: "westen-mountaineering", name: "UltraLite"}),
+    makeGear({groupId: "c", company: "westen-mountaineering", name: "MegaLite"}),
+  ]));
+
+  assert.deepEqual(summary.brands.map(({key, productCount}) => [key, productCount]),
+      [["western-mountaineering", 2]]);
+  assert.equal(summary.products.find(({key}) => key === "b").canonicalKey, "a");
+});
+
 test("요약: 생략한 이름을 읽을 때 채운다", () => {
   const read = (overrides) =>
     parseCatalog(JSON.stringify(build(toDocs([makeGear(overrides)])))).products[0].names;
