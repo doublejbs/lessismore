@@ -8,7 +8,7 @@ import AlertView from './alert/AlertView';
 import LogInView from './alert/login/LogInView';
 import AppInstallView from './app-install/AppInstallView';
 import AppIntroView from './app-intro/AppIntroView';
-import BagShareWrapper from './bag-share/component/BagShareWrapper.tsx';
+import BagShareRouteView from './bag-share/component/BagShareRouteView.tsx';
 import CampShareWrapper from './camp-share/component/CampShareWrapper.tsx';
 import CampSpotListRouteView from './camp-spots/component/CampSpotListRouteView.tsx';
 import TripPageRouteView from './trips/component/TripPageRouteView.tsx';
@@ -29,10 +29,8 @@ import { getCampaignByPathname } from './utils/StoreLinks';
 const ROUTES = [
   // 앱 소개 페이지(AppIntroSpec). 자동 이동 없음 — 스토어 개발자 웹사이트가 가리키는 첫 화면이다.
   { path: '/', element: <AppIntroView /> },
-  {
-    path: '/bag-share/:id',
-    element: <BagShareWrapper />,
-  },
+  // 배낭 공유(BagShareSpec BS-1). 본문은 서버가 그린다.
+  { path: '/bag-share/:id', element: <BagShareRouteView /> },
   {
     path: '/camp-share/:id',
     element: <CampShareWrapper />,

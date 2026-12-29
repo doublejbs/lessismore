@@ -61,6 +61,13 @@
         }
       },
       {
+        "source": "/bag-share/**",
+        "function": {
+          "functionId": "bagSharePages",
+          "region": "asia-northeast3"
+        }
+      },
+      {
         "source": "/api/user-count",
         "function": {
           "functionId": "userCount",

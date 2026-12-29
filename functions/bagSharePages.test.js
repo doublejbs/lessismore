@@ -1,0 +1,579 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
+
+import {buildMinimalTemplate} from "./campSpotPages.js";
+import {GearLanguage} from "./gearKeys.js";
+import {
+  formatDateRange,
+  formatGrams,
+  formatKilograms,
+  formatOunces,
+  formatPounds,
+  formatPreviewWeight,
+  readDay,
+  readOptionalWeight,
+  resolveLanguage,
+  resolveUnit,
+} from "./bagSharePageText.js";
+import {
+  BAG_SHARE_CACHE_CONTROL,
+  buildBagShareMeta,
+  buildBagView,
+  createBagShareHandler,
+  createSharedBagReader,
+  fixAnalyticsTitle,
+  parseBagShareId,
+} from "./bagSharePages.js";
+
+const {KOREAN, ENGLISH, JAPANESE} = GearLanguage;
+const WEB = "https://lessismore-7e070.web.app";
+const BAG_ID = "sampleBagId1";
+const OWNER_ID = "ownerUid123";
+
+const TEMPLATE = `<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <title>USELESS</title>
+    <meta name="description" content="old" />
+    <meta name="robots" content="index, follow" />
+    <meta property="og:title" content="USELESS" />
+    <meta property="og:image" content="${WEB}/og-image.png" />
+    <script type="module" crossorigin src="/assets/index-abc.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/vendor.js">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
+`;
+
+const GEARS = [
+  {name: "Zpacks Duplex", nameKorean: "듀플렉스", nameJapanese: "デュプレックス",
+    company: "zpacks", companyKorean: "지팩스", weight: "539", category: "tent",
+    color: "Olive", colorKorean: "올리브"},
+  {name: "Windrider", company: "hmg", weight: 907, category: "backpack", color: "White"},
+  {name: "Alpinlite", company: "western-mountaineering", weight: 879,
+    category: "sleeping_bag"},
+  {name: "Pocket Rocket", company: "msr", weight: 73, category: "stove"},
+];
+
+const BAG = {
+  name: "영알",
+  weight: 4351,
+  startDate: "2026-11-13T15:00:00.000Z",
+  endDate: "2026-11-14T15:00:00.000Z",
+  gears: GEARS,
+};
+
+const createResponse = () => {
+  const response = {headers: {}, statusCode: null, body: null};
+
+  response.set = (key, value) => {
+    response.headers[key] = value;
+
+    return response;
+  };
+  response.status = (status) => {
+    response.statusCode = status;
+
+    return response;
+  };
+  response.send = (body) => {
+    response.body = body;
+
+    return response;
+  };
+
+  return response;
+};
+
+const request = async ({
+  bag = BAG, path = `/bag-share/${BAG_ID}`, query = {}, language, method = "GET",
+  template = TEMPLATE, readSharedBag = async () => bag,
+} = {}) => {
+  const handler = createBagShareHandler({readTemplate: async () => template, readSharedBag});
+  const headers = language === undefined ? {} : {"accept-language": language};
+  const response = createResponse();
+
+  await handler({method, path, query, headers}, response);
+
+  return response;
+};
+
+// getAll·fieldMask 만 흉내 내는 Firestore. 읽은 경로와 필드를 남긴다.
+const createFirestore = (documents) => {
+  const calls = [];
+  const toDocument = (path) => ({
+    path,
+    collection: (name) => toCollection(`${path}/${name}`),
+  });
+  const toCollection = (path) => ({doc: (id) => toDocument(`${path}/${id}`)});
+
+  return {
+    calls,
+    collection: toCollection,
+    getAll: async (...args) => {
+      const {fieldMask} = args.pop();
+
+      calls.push({paths: args.map(({path}) => path), fieldMask});
+
+      return args.map(({path}) => {
+        const data = documents[path];
+
+        return {
+          exists: data !== undefined,
+          data: () => data && Object.keys(data)
+              .filter((key) => fieldMask.includes(key))
+              .reduce((picked, key) => ({...picked, [key]: data[key]}), {}),
+        };
+      });
+    },
+  };
+};
+
+const createReader = (documents) => {
+  const firestore = createFirestore(documents);
+
+  return {firestore, read: createSharedBagReader({getFirestore: () => firestore})};
+};
+
+const getBody = (html) => html.slice(html.indexOf("<div id=\"bag-share-static\""));
+
+// --- 경로·언어·단위 ---
+
+test("주소에서 배낭 id 를 읽고 형식이 다르면 null", () => {
+  assert.equal(parseBagShareId("/bag-share/abc"), "abc");
+  assert.equal(parseBagShareId("/bag-share/abc/?lang=en"), "abc");
+  ["/bag-share", "/bag-share/", "/bag-share/a/b", "/bag-share/a%2Fb", "/bag-share/..",
+    "/bag-share/__x__", "/bag-share/%E0%A4%A", "/bag-share/%3Cscript%3E", "/trips/abc", "",
+  ].forEach((path) => assert.equal(parseBagShareId(path), null, path));
+});
+
+test("언어: ?lang 이 헤더를 이기고, 헤더는 q값 순, 없으면 한국어", () => {
+  assert.equal(resolveLanguage("ja", "en-US,en;q=0.9"), JAPANESE);
+  assert.equal(resolveLanguage("fr", "en-US"), ENGLISH);
+  assert.equal(resolveLanguage(["en", "ja"], "ja"), JAPANESE);
+  assert.equal(resolveLanguage(undefined, "en;q=0.5, ja;q=0.9, ko;q=0.1"), JAPANESE);
+  assert.equal(resolveLanguage(undefined, "ko-KR,ko;q=0.9,en;q=0.8"), KOREAN);
+  assert.equal(resolveLanguage(undefined, "fr-FR,fr;q=0.9,ja;q=0.5"), JAPANESE);
+  assert.equal(resolveLanguage(undefined, "ko;q=0, de"), ENGLISH);
+  assert.equal(resolveLanguage(undefined, "fr-FR,de;q=0.5"), ENGLISH);
+  assert.equal(resolveLanguage(undefined, undefined), KOREAN);
+  assert.equal(resolveLanguage(undefined, ""), KOREAN);
+  assert.equal(resolveLanguage(undefined, "*"), KOREAN);
+});
+
+test("단위는 g·oz 만 받는다", () => {
+  assert.equal(resolveUnit("g"), "g");
+  assert.equal(resolveUnit("oz"), "oz");
+  [undefined, "", "kg", "OZ", ["oz"], {a: "oz"}].forEach((value) =>
+    assert.equal(resolveUnit(value), null));
+});
+
+// --- 무게 ---
+
+test("무게 환산과 반올림", () => {
+  assert.equal(formatKilograms(4351), "4.35kg");
+  assert.equal(formatPounds(4351), "9.59lb");
+  assert.equal(formatKilograms(4500), "4.5kg");
+  assert.equal(formatKilograms(4000), "4kg");
+  assert.equal(formatKilograms(0), "0kg");
+  assert.equal(formatGrams(1250), "1250g");
+  assert.equal(formatOunces(652), "23oz");
+  assert.equal(formatOunces(639), "22.5oz");
+  assert.equal(formatPreviewWeight(1234, KOREAN), "1.2kg");
+  assert.equal(formatPreviewWeight(1234, ENGLISH), "1.2 kg");
+  assert.equal(formatPreviewWeight(40, KOREAN), "40g");
+});
+
+test("무게가 없거나 숫자가 아니면 null, 0 은 0", () => {
+  assert.equal(readOptionalWeight("1,250"), 1250);
+  assert.equal(readOptionalWeight(" 652g "), 652);
+  assert.equal(readOptionalWeight(0), 0);
+  assert.equal(readOptionalWeight("0"), 0);
+  [undefined, null, "", " ", "abc", "-5", -5, NaN, Infinity, {}].forEach((value) =>
+    assert.equal(readOptionalWeight(value), null, String(value)));
+});
+
+// --- 날짜 ---
+
+test("저장된 날짜를 여러 형식에서 읽는다", () => {
+  const day = {year: 2026, month: 11, day: 14};
+  const milliseconds = Date.parse("2026-11-13T15:00:00.000Z");
+
+  ["2026-11-13T15:00:00.000Z", "2026-11-14T00:00:00+09:00", "2026-11-14T14:59:59Z",
+    "2026-11-14T00:00:00", "2026-11-14", "2026.11.14", "2026/11/14",
+    milliseconds, new Date(milliseconds), {toMillis: () => milliseconds},
+  ].forEach((value) => assert.deepEqual(readDay(value), day, String(value)));
+
+  assert.deepEqual(readDay("2026-11-13T14:59:59.999Z"), {year: 2026, month: 11, day: 13});
+
+  [undefined, null, "", "abc", "2026-02-30", "2026-13-01T00:00:00Z", "Invalid Date",
+    NaN, new Date(NaN), {}, true,
+  ].forEach((value) => assert.equal(readDay(value), null, String(value)));
+});
+
+test("정시는 고른 현지 자정으로, 그 밖은 서울 날짜로 읽는다", () => {
+  const getText = (value) => formatDateRange(value, value, KOREAN);
+
+  assert.equal(getText("2026-11-13T15:00:00.000Z"), "2026.11.14"); // 서울 자정
+  assert.equal(getText("2026-12-28T13:00:00.000Z"), "2026.12.29"); // 시드니 자정
+  assert.equal(getText("2026-12-29T08:00:00.000Z"), "2026.12.29"); // 로스앤젤레스 자정
+  assert.equal(getText("2026-12-28T13:20:31.123Z"), "2026.12.28"); // 서울 22시 20분
+  assert.equal(getText("2026-12-28T15:20:31.123Z"), "2026.12.29"); // 서울 0시 20분
+  assert.equal(getText("2026-12-28T13:00:00.001Z"), "2026.12.28");
+  assert.equal(getText("2026-12-29"), "2026.12.29");
+});
+
+test("날짜 표기는 언어를 따르고 하루면 하나만", () => {
+  const [start, end] = ["2026-09-11T15:00:00.000Z", "2026-09-12T15:00:00.000Z"];
+
+  assert.equal(formatDateRange(start, end, KOREAN), "2026.09.12 ~ 2026.09.13");
+  assert.equal(formatDateRange(start, end, ENGLISH), "Sep 12, 2026 – Sep 13, 2026");
+  assert.equal(formatDateRange(start, end, JAPANESE), "2026/09/12～2026/09/13");
+  assert.equal(formatDateRange(start, start, KOREAN), "2026.09.12");
+  assert.equal(formatDateRange(start, undefined, ENGLISH), "Sep 12, 2026");
+  assert.equal(formatDateRange(undefined, "x", KOREAN), "");
+});
+
+// --- 화면 값 ---
+
+test("카테고리는 앱 칩 순서, 구성은 베이스로 묶어 무거운 순", () => {
+  const view = buildBagView({...BAG, gears: [
+    ...GEARS, {name: "Chair", weight: 2325, category: "chair"}, {name: "?", category: "new"},
+  ]}, KOREAN);
+
+  assert.deepEqual(view.groups.map(({key}) => key),
+      ["backpack", "tent", "sleeping_bag", "cooking", "furniture", "etc"]);
+  assert.deepEqual(
+      view.breakdown.map(({label, percentage, color}) => [label, Math.round(percentage), color]),
+      [["베이스", 49, "#4A90E2"], ["가구", 49, "#50C878"],
+        ["조리", 2, "#FFD700"], ["기타", 0, "#FF6B6B"]]);
+});
+
+test("묶음 안은 보이는 이름순", () => {
+  const gears = ["다", "가", "나"].map((name) => ({name, category: "food"}));
+
+  assert.deepEqual(buildBagView({gears}, KOREAN).groups[0].rows.map(({name}) => name),
+      ["가", "나", "다"]);
+});
+
+test("총 무게는 저장값, 읽을 수 없으면 장비 합", () => {
+  assert.equal(buildBagView({...BAG, weight: "4351"}, KOREAN).totalWeight, 4351);
+  assert.equal(buildBagView({...BAG, weight: undefined}, KOREAN).totalWeight, 2398);
+  assert.equal(buildBagView({...BAG, weight: "NaN"}, KOREAN).totalWeight, 2398);
+});
+
+test("미리보기 제목·설명·주소", () => {
+  const getMeta = (bag, language) => buildBagShareMeta(BAG_ID, buildBagView(bag, language), language);
+
+  assert.deepEqual(getMeta(BAG, KOREAN), {
+    title: "영알 · 4.35kg",
+    description: "장비 4개 · 배낭 0.9kg · 침낭 0.9kg · 텐트 0.5kg",
+    url: `${WEB}/bag-share/${BAG_ID}`,
+    robots: "noindex, follow",
+  });
+  assert.equal(getMeta(BAG, ENGLISH).title, "영알 · 4.35 kg (9.59 lb)");
+  assert.equal(getMeta(BAG, ENGLISH).description,
+      "4 items · Backpack 0.9 kg · Sleeping bag 0.9 kg · Tent 0.5 kg");
+  assert.equal(getMeta(BAG, JAPANESE).title, "영알 · 4.35kg");
+  assert.equal(getMeta({...BAG, name: " "}, KOREAN).title, "배낭 · 4.35kg");
+  assert.equal(getMeta({...BAG, name: null}, ENGLISH).title, "Pack · 4.35 kg (9.59 lb)");
+  assert.equal(getMeta({...BAG, name: undefined}, JAPANESE).title, "バックパック · 4.35kg");
+});
+
+test("영어·일본어에서는 한글이 든 색상을 뺀다", () => {
+  const getColor = (gear, language) => buildBagView({gears: [gear]}, language).groups[0].rows[0].color;
+  const gear = {name: "Pad", color: "와비 사비"};
+
+  assert.equal(getColor(gear, KOREAN), "와비 사비");
+  assert.equal(getColor(gear, ENGLISH), "");
+  assert.equal(getColor(gear, JAPANESE), "");
+  assert.equal(getColor({...gear, color: "Black / 블랙"}, ENGLISH), "");
+  assert.equal(getColor({...gear, color: "Olive", colorKorean: "올리브"}, ENGLISH), "Olive");
+});
+
+// --- 지표 ---
+
+// 페이지의 GA 인라인 스크립트를 실행해 dataLayer 에 쌓인 명령을 돌려준다.
+const runAnalytics = (html) => {
+  const scripts = html.match(/<script>[\s\S]*?<\/script>/g).filter((script) => script.includes("dataLayer"));
+  const context = {location: {pathname: "/bag-share/b1"}};
+
+  context.window = context;
+  scripts.forEach((script) =>
+    runInNewContext(script.replace(/^<script>|<\/script>$/g, ""), context));
+
+  return JSON.parse(JSON.stringify(context.dataLayer.map((entry) => Array.from(entry))));
+};
+
+// dist/index.html 은 레포에 없으므로 그 원본인 index.html 을 쓴다(GA 구간은 빌드가 바꾸지 않는다).
+const SITE_TEMPLATE = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+
+test("GA 에는 배낭 이름 대신 고정 제목을 보낸다", async () => {
+  const [site, minimal] = await Promise.all([
+    request({template: SITE_TEMPLATE}), request({template: null})]);
+
+  [site, minimal].forEach(({body}) => {
+    assert.match(body, /<title>영알 · 4\.35kg<\/title>/);
+    assert.deepEqual(runAnalytics(body).slice(1), [
+      ["set", {page_title: "bag-share"}],
+      ["config", "G-NC0J0766BX", {page_title: "bag-share"}],
+    ]);
+  });
+  assert.match(site.body, /ga-disable-G-NC0J0766BX/);
+});
+
+test("GA config 의 공백·따옴표가 달라도 바꾼다", () => {
+  const html = fixAnalyticsTitle(`<script>gtag ( "config" ,\n "G-ABC123" );</script>`);
+
+  assert.match(html, /gtag\('config', 'G-ABC123', \{page_title: 'bag-share'\}\);/);
+});
+
+test("모르는 꼴의 GA 코드는 뺀다", () => {
+  const tag = `<script async src="https://www.googletagmanager.com/gtag/js?id=G-X"></script>`;
+  const other = `<script src="/other.js"></script>`;
+  const known = `gtag('config', 'G-X');`;
+
+  [`gtag('config', ID);`, `gtag('config', 'G-X', {debug: true});`, `${known} gtag('config', ID);`,
+    `gtag('js', new Date());`,
+  ].forEach((code) => assert.equal(
+      fixAnalyticsTitle(`${tag}${other}<script>${code}</script>`), other, code));
+
+  const minimal = buildMinimalTemplate().replace("gtag('config', ", "gtag('config', window.id || ");
+
+  assert.doesNotMatch(fixAnalyticsTitle(minimal), /gtag|dataLayer/);
+});
+
+// --- 응답 ---
+
+test("공유 배낭: 언어별 문구·이름·날짜", async () => {
+  const korean = await request({language: "ko-KR"});
+
+  assert.equal(korean.statusCode, 200);
+  assert.match(korean.body, /<html lang="ko">/);
+  assert.match(korean.body, /data-bag-share-state="ok"/);
+  ["총 무게", "장비 4개", "2026.11.14 ~ 2026.11.15", "지팩스", "듀플렉스", " · 올리브", "베이스 97%",
+  ].forEach((text) => assert.ok(korean.body.includes(text), text));
+
+  const english = await request({language: "ko-KR", query: {lang: "en"}});
+
+  assert.match(english.body, /<html lang="en">/);
+  ["Total weight", "4 items", "Nov 14, 2026 – Nov 15, 2026", "Zpacks Duplex", " · Olive",
+    "Hyperlite Mountain Gear", "영알",
+  ].forEach((text) => assert.ok(english.body.includes(text), text));
+  assert.doesNotMatch(english.body, /올리브|듀플렉스/);
+
+  const japanese = await request({language: "ja"});
+
+  ["総重量", "ギア4個", "2026/11/14～2026/11/15", "デュプレックス"].forEach((text) =>
+    assert.ok(japanese.body.includes(text), text));
+});
+
+test("두 단위를 모두 그리고 처음에는 g 이 보인다", async () => {
+  const {body} = await request();
+
+  assert.match(body, /data-unit="g"/);
+  assert.match(body, /bs-g">4\.35kg<\/span><span class="bs-num bs-oz">9\.59lb</);
+  assert.match(body, /bs-g">539g<\/span><span class="bs-num bs-oz">19oz</);
+  assert.match((await request({query: {unit: "oz"}})).body, /data-unit="oz"/);
+});
+
+test("언어 링크는 unit 을 유지하고 현재 언어를 표시한다", async () => {
+  const {body} = await request({query: {lang: "en", unit: "oz"}});
+
+  assert.match(body, /href="\?lang=en&amp;unit=oz" hreflang="en" lang="en" aria-current="page"/);
+  assert.match(body, /href="\?lang=ja&amp;unit=oz" hreflang="ja" lang="ja">/);
+  assert.match((await request({query: {unit: "\"><script>"}})).body, /href="\?lang=ja" /);
+});
+
+test("모든 응답은 캐시하지 않고 noindex", async () => {
+  const responses = await Promise.all([
+    request(), request({bag: null}), request({method: "POST"}),
+    request({readSharedBag: async () => {
+      throw new Error("down");
+    }}),
+  ]);
+
+  assert.deepEqual(responses.map(({statusCode}) => statusCode), [200, 404, 405, 503]);
+  responses.forEach(({headers}) => {
+    assert.equal(headers["Cache-Control"], "private, no-store");
+    assert.equal(headers["Cache-Control"], BAG_SHARE_CACHE_CONTROL);
+    assert.equal(headers["Vary"], "Accept-Language");
+    assert.equal(headers["X-Robots-Tag"], "noindex, follow");
+  });
+  assert.equal(responses[2].headers["Allow"], "GET, HEAD");
+  [0, 1, 3].forEach((index) => {
+    assert.match(responses[index].body, /<meta name="robots" content="noindex, follow" \/>/);
+    assert.equal(responses[index].headers["Content-Type"], "text/html; charset=utf-8");
+  });
+  assert.equal((await request({method: "HEAD"})).statusCode, 200);
+});
+
+test("앱 번들을 싣지 않고, 템플릿이 없으면 최소 HTML", async () => {
+  assert.doesNotMatch((await request()).body, /type="module"|modulepreload|id="root"/);
+
+  const {statusCode, body} = await request({template: null});
+
+  assert.equal(statusCode, 200);
+  assert.match(body, /듀플렉스/);
+  assert.match(body, /og:image" content="[^"]*\/og-image\.png"/);
+  assert.doesNotMatch(body, /logo\.JPG/);
+});
+
+test("없는 배낭·비공유·잘못된 id 는 같은 404 본문", async () => {
+  const {read} = createReader({
+    "bag/private": {...BAG, name: "비밀여행", shared: false, reviewShared: true, gears: ["g1"]},
+    "bag/truthy": {...BAG, name: "비밀여행", shared: "true", gears: ["g1"]},
+  });
+  const responses = await Promise.all([
+    "/bag-share/missing", "/bag-share/private", "/bag-share/truthy", "/bag-share/..",
+    "/bag-share/a/b", "/bag-share/",
+  ].map((path) => request({path, readSharedBag: read})));
+
+  responses.forEach(({statusCode, body}) => {
+    assert.equal(statusCode, 404);
+    assert.equal(body, responses[0].body);
+  });
+  assert.match(responses[0].body, /data-bag-share-state="not-found"/);
+  assert.doesNotMatch(responses[0].body, /비밀여행/);
+});
+
+test("읽기 실패는 503 과 다시 시도", async () => {
+  const {statusCode, body} = await request({readSharedBag: async () => {
+    throw new Error("unavailable");
+  }});
+
+  assert.equal(statusCode, 503);
+  assert.match(body, /data-bag-share-state="error"/);
+  assert.match(body, /다시 시도/);
+  assert.doesNotMatch(body, /배낭을 찾을 수 없어요/);
+});
+
+test("사용자가 쓴 글은 모두 이스케이프한다", async () => {
+  const attack = `</title><script>alert("1")</script>'$&`;
+  const {body} = await request({bag: {...BAG, name: attack, gears: [
+    {name: attack, company: attack, color: attack, colorKorean: attack, weight: 1, category: attack},
+  ]}});
+
+  assert.doesNotMatch(body, /<script>alert/);
+  assert.equal(body.split("&lt;script&gt;alert(&quot;1&quot;)").length - 1 >= 6, true);
+  assert.ok(body.includes("&#39;$&amp;"));
+});
+
+test("장비가 없으면 막대·칩 없이 안내한다", async () => {
+  const body = getBody((await request({bag: {...BAG, weight: 0, gears: []}})).body);
+
+  assert.match(body, /담긴 장비가 없어요/);
+  assert.match(body, /장비 0개/);
+  assert.doesNotMatch(body, /class="bs-(bar|legend|chips|group)"/);
+});
+
+test("무게·브랜드·날짜가 없으면 그 조각을 그리지 않는다", async () => {
+  const body = getBody((await request({bag: {
+    name: "이름", gears: [{name: "수건", category: "towel", color: "Blue"}, {category: "food"}],
+  }})).body);
+
+  assert.match(body, /<li><p class="bs-name">수건<\/p><p class="bs-meta">Blue<\/p><\/li>/);
+  assert.match(body, /<li><p class="bs-name">이름 없는 장비<\/p><\/li>/);
+  assert.doesNotMatch(body, /class="bs-(date|bar)"|NaN|undefined|null</);
+  assert.match(body, />0kg</);
+});
+
+// --- 읽기 ---
+
+test("표시 필드만 읽고 id·주인·사진이 HTML 에 없다", async () => {
+  const {firestore, read} = createReader({
+    [`bag/${BAG_ID}`]: {...BAG, shared: true, userId: OWNER_ID, memo: "비밀메모",
+      gears: ["gearIdOne", "gearIdTwo", "gearIdOne", "gone", "", "a/b", 3]},
+    [`users/${OWNER_ID}/gears/gearIdOne`]: {...GEARS[0], imageUrl: "https://img.test/p.jpg",
+      memo: "장비메모", used: [BAG_ID]},
+    [`users/${OWNER_ID}/gears/gearIdTwo`]: GEARS[1],
+  });
+  const {statusCode, body} = await request({readSharedBag: read});
+
+  assert.equal(statusCode, 200);
+  assert.match(body, /장비 2개/);
+  assert.deepEqual(firestore.calls[1].paths, ["gearIdOne", "gearIdTwo", "gone"]
+      .map((id) => `users/${OWNER_ID}/gears/${id}`));
+  assert.deepEqual(firestore.calls[1].fieldMask, ["name", "nameKorean", "nameJapanese",
+    "company", "companyKorean", "weight", "category", "color", "colorKorean"]);
+  [OWNER_ID, "gearIdOne", "gearIdTwo", "gone\"", "img.test", "메모"].forEach((text) =>
+    assert.ok(!body.includes(text), text));
+});
+
+test("공유하지 않은 배낭은 장비를 읽지 않는다", async () => {
+  const {firestore, read} = createReader({
+    "bag/b1": {shared: false, userId: OWNER_ID, gears: ["g1"]},
+  });
+
+  assert.equal(await read("b1"), null);
+  assert.equal(firestore.calls.length, 1);
+});
+
+test("장비가 많아도 나눠서 모두 읽는다", async () => {
+  const ids = Array.from({length: 230}, (_, index) => `g${index}`);
+  const documents = {"bag/b1": {shared: true, userId: OWNER_ID, gears: ids}};
+
+  ids.forEach((id) => {
+    documents[`users/${OWNER_ID}/gears/${id}`] = {name: `장비 ${id}`, weight: 10, category: "etc"};
+  });
+
+  const {firestore, read} = createReader(documents);
+
+  assert.equal((await read("b1")).gears.length, 230);
+  assert.deepEqual(firestore.calls.slice(1).map(({paths}) => paths.length), [100, 100, 30]);
+
+  const {body} = await request({path: "/bag-share/b1", readSharedBag: read});
+
+  assert.match(body, /장비 230개/);
+  assert.equal(getBody(body).split("class=\"bs-name\"").length - 1, 230);
+});
+
+test("읽기가 늦으면 실패로 끝낸다", async () => {
+  const firestore = {...createFirestore({}), getAll: () => new Promise(() => {})};
+  const read = createSharedBagReader({getFirestore: () => firestore, timeoutMs: 10});
+
+  await assert.rejects(read("b1"), /timed out/);
+});
+
+// --- 스크립트 ---
+
+const runUnitScript = async ({search = "", stored = null, language = "ko-KR", isBlocked = false}) => {
+  const {body} = await request();
+  const script = /<script>([\s\S]*?)<\/script>/.exec(getBody(body))[1];
+  let unit = null;
+
+  runInNewContext(script, {
+    URLSearchParams,
+    navigator: {language},
+    document: {currentScript: {parentNode: {setAttribute: (_name, value) => {
+      unit = value;
+    }}}},
+    window: {
+      location: {search},
+      get localStorage() {
+        if (isBlocked) {
+          throw new Error("blocked");
+        }
+
+        return {getItem: () => stored};
+      },
+    },
+  });
+
+  return unit;
+};
+
+test("처음 단위: 주소 → 저장값 → en-US → g, 저장소가 막혀도 동작한다", async () => {
+  assert.equal(await runUnitScript({search: "?unit=g", stored: "oz", language: "en-US"}), "g");
+  assert.equal(await runUnitScript({search: "?unit=x", stored: "oz"}), "oz");
+  assert.equal(await runUnitScript({stored: "g", language: "en-US"}), "g");
+  assert.equal(await runUnitScript({language: "en-US"}), "oz");
+  assert.equal(await runUnitScript({language: "en-GB"}), "g");
+  assert.equal(await runUnitScript({language: "en-US", isBlocked: true}), "oz");
+  assert.equal(await runUnitScript({isBlocked: true}), "g");
+});
