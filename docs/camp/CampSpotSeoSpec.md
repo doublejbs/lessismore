@@ -19,7 +19,8 @@
 | `/camp-share/{id}` | 박지 상세 |
 | `/camp-spots` | 지역 목록(색인 대상 박지가 있는 지역만) |
 | `/camp-spots/{region}` | 지역별 박지 목록 |
-| `/sitemap.xml` | 사이트맵(동적) |
+| `/sitemap.xml` | 사이트맵 색인(§7) |
+| `/sitemap-pages.xml` | 박지·여행·정적 페이지 사이트맵(§7) |
 
 - `public/sitemap.xml`은 **지운다** — Hosting은 정적 파일을 리라이트보다 먼저 서빙하므로 남아 있으면 함수가 호출되지 않는다. `robots.txt`는 그대로 둔다(`Sitemap:` 줄이 같은 URL을 가리킨다).
 - HTML 페이지는 배포된 `index.html`을 템플릿으로 가져와(5분 캐시, `groupInviteHtml`과 같은 규칙) `<head>` 태그를 바꾸고, `<div id="root"></div>` **앞에** 서버가 만든 본문 `<main id="camp-spot-static">`을 넣는다. SPA 번들·GA 태그는 템플릿에 있는 그대로 로드된다.
@@ -29,7 +30,7 @@
 - 모든 Firestore 접근은 **읽기 전용**이다(`camp-spot`, `status == 'active'`). 전체 목록은 인스턴스 메모리에 10분 캐시한다(532건 규모 — 캐시 미스마다 1회 전량 읽기). 템플릿·목록 모두 진행 중인 읽기를 동시 요청이 공유하고, 실패하면 공유를 비운다.
   - 색인 설정이 `enabled !== true`이고 `includeIds`가 비어 있으면 색인 대상이 0건임이 확정이므로 **목록을 읽지 않는다**(색인 대상 = `[]`).
   - 목록 읽기 타임아웃: 목록·사이트맵 경로 10초, 상세의 관련 링크용 3초.
-- 응답 캐시: 정상 HTML(404 포함) `public, max-age=300, s-maxage=600`, 사이트맵 `public, max-age=600, s-maxage=3600`. **에러·폴백 응답**(Firestore 읽기 실패 `noindex` 페이지, 템플릿을 못 가져와 만든 최소 HTML, 읽기 실패 시 `/`만 담은 사이트맵)은 `public, max-age=60, s-maxage=60` — 일시 장애가 CDN에 오래 남지 않게 한다.
+- 응답 캐시: 정상 HTML(404 포함) `public, max-age=300, s-maxage=600`, 사이트맵·사이트맵 색인 `public, max-age=600, s-maxage=3600`. **에러·폴백 응답**(Firestore 읽기 실패 `noindex` 페이지, 템플릿을 못 가져와 만든 최소 HTML, 읽기 실패 시 박지를 뺀 사이트맵, 장비 요약이 없을 때의 사이트맵 색인)은 `public, max-age=60, s-maxage=60` — 일시 장애가 CDN에 오래 남지 않게 한다.
 - `GET`·`HEAD` 외 메서드는 405(`Allow: GET, HEAD`).
 
 **알려진 제약**
@@ -127,11 +128,13 @@
 - 본문에 사진을 낼 때는 **사진 바로 아래** `사진: 한국관광공사 고캠핑` 한 줄을 붙인다. 사진 위에 겹치지 않고 링크를 걸지 않는다(CS-10).
 - **OG/트위터 이미지는 사이트 기본값을 쓴다.** 미리보기 카드는 크롭(변경)이 일어나 유형 확인 전엔 쓸 수 없다.
 
-## 7. 사이트맵 `/sitemap.xml`
+## 7. 사이트맵
 
-- 항목: `/`(항상), 그리고 색인 대상이 1건 이상이면 `/camp-spots`, 색인 대상이 있는 각 `/camp-spots/{region}`(앞뒤 공백을 뺀 지역, 빈 지역 제외), 각 색인 대상 `/camp-share/{id}`(`lastmod` = `updatedAt` 날짜, 없으면 생략).
+- `/sitemap.xml`은 **사이트맵 색인**이다(2026-12-24, [GearPagesSpec.md](../gear/GearPagesSpec.md) GP-4): `/sitemap-pages.xml` + 장비 파일 `/sitemap-gear-{n}.xml`. 장비 파일은 `gearPages`가 그린다.
+  - 장비 파일 수는 하루 한 번 만드는 장비 카탈로그 요약(GP-8)에서 센다. 요약을 2초까지만 기다리고, 없으면 `/sitemap-pages.xml`만 담아 `public, max-age=60, s-maxage=60`으로 돌려준다.
+- `/sitemap-pages.xml` 항목: `/`와 정적 소개·질문 페이지(`/en/`·`/ja/`·`/faq/`·`/en/faq/`·`/ja/faq/`, 항상), 그리고 색인 대상이 1건 이상이면 `/camp-spots`, 색인 대상이 있는 각 `/camp-spots/{region}`(앞뒤 공백을 뺀 지역, 빈 지역 제외), 각 색인 대상 `/camp-share/{id}`(`lastmod` = `updatedAt` 날짜, 없으면 생략), 공유 여행 페이지(앱 레포 TripExchange TX-11).
 - 박지가 추가·변경되면 다음 캐시 만료(최대 10분 + CDN 1시간) 뒤 반영된다. 재빌드가 필요 없다.
-- Firestore 읽기에 실패하면 `/`만 담은 사이트맵을 돌려준다(빈 응답·5xx로 크롤러가 사이트맵을 버리지 않게). 이 응답은 `public, max-age=60, s-maxage=60`(§1).
+- Firestore 읽기에 실패하면 그 몫을 뺀 사이트맵을 돌려준다(빈 응답·5xx로 크롤러가 사이트맵을 버리지 않게). 이 응답은 `public, max-age=60, s-maxage=60`(§1).
 
 ## 8. 측정 (GA4 `G-NC0J0766BX`)
 
@@ -141,8 +144,8 @@
 ## 9. 검증 체크리스트
 
 - [ ] 에뮬레이터에서 `curl /camp-share/{curated id}` → `<title>`, `meta description`, `og:*`, `canonical`, 본문(이름·유형·지역·설명·주의사항)이 HTML에 있다
-- [ ] 기본 설정에서 모든 상세가 `noindex`, 사이트맵은 `/`만
-- [ ] 설정을 `enabled: true`로 바꾸면 curated만 사이트맵·목록에 나오고 gocamping은 안 나온다
+- [ ] 기본 설정에서 모든 상세가 `noindex`, `/sitemap-pages.xml`은 `/`와 정적 페이지(+ 공유 여행)만
+- [ ] 설정을 `enabled: true`로 바꾸면 curated만 `/sitemap-pages.xml`·목록에 나오고 gocamping은 안 나온다
 - [ ] `excludeKeywords`·`includeIds`·`excludeIds`가 §2 순서대로 동작한다
 - [ ] 없는 id → 404 + noindex, 모르는 지역 → 404
 - [ ] 사진이 있는 박지는 크레딧 줄이 붙고, `og:image`는 기본값이다

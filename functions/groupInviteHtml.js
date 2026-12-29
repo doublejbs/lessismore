@@ -1,6 +1,7 @@
 import admin from "firebase-admin";
 import {onRequest} from "firebase-functions/v2/https";
 import {logger} from "firebase-functions";
+import {withTimeout} from "./asyncLoader.js";
 
 const REGION = "asia-northeast3";
 const MAX_INSTANCES = 10;
@@ -71,6 +72,13 @@ export const safeDecode = (value) => {
     return null;
   }
 };
+
+// index.html 의 홈 전용 구간(구조화 데이터). 다른 페이지의 템플릿으로 쓸 때는 지운다.
+const HOME_ONLY_PATTERN =
+  /[ \t]*<!--\s*home-only:start\s*-->[\s\S]*?<!--\s*home-only:end\s*-->\r?\n?/g;
+
+// 템플릿을 받는 곳(여기와 campSpotPages getTemplate)이 함께 쓴다.
+export const stripHomeOnly = (html) => html.replace(HOME_ONLY_PATTERN, "");
 
 // Firestore 문서 id 로 쓸 수 없는 값은 읽지 않고 기본 태그로 떨어진다.
 const isValidDocumentId = (id) => {
@@ -289,18 +297,6 @@ export const buildMinimalHtml = (meta, groupId) => {
 `;
 };
 
-const withTimeout = (promise, timeoutMs, label) => {
-  let timer;
-  const timeout = new Promise((_resolve, reject) => {
-    timer = setTimeout(
-        () => reject(new Error(`${label} timed out`)),
-        timeoutMs,
-    );
-  });
-
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-};
-
 // 템플릿을 5분 캐시한다. 가져오기에 실패하면 묵은 캐시를, 그마저 없으면 null.
 const getTemplate = async () => {
   const now = Date.now();
@@ -321,7 +317,7 @@ const getTemplate = async () => {
       throw new Error(`template fetch failed: ${response.status}`);
     }
 
-    const text = await response.text();
+    const text = stripHomeOnly(await response.text());
 
     if (!/<\/head\s*>/i.test(text)) {
       throw new Error("template has no </head>");

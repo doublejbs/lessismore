@@ -11,11 +11,19 @@ import {
   insertBeforeHeadEnd,
   readString,
   safeDecode,
+  stripHomeOnly,
 } from "./groupInviteHtml.js";
+import {createCachedLoader, withTimeout} from "./asyncLoader.js";
 import {MAX_SITEMAP_URLS, readTripSitemapEntries} from "./tripSitemap.js";
+import {
+  GEAR_SITEMAP_CACHE_CONTROL,
+  getGearSitemapCount,
+  readGearCatalog,
+} from "./gearCatalog.js";
 
 // 박지 공개 페이지 검색 노출(docs/camp/CampSpotSeoSpec.md).
-// /camp-share/{id}, /camp-spots, /camp-spots/{region}, /sitemap.xml 을 서버에서 그린다.
+// /camp-share/{id}, /camp-spots, /camp-spots/{region}, /sitemap.xml(색인),
+// /sitemap-pages.xml 을 서버에서 그린다.
 
 const REGION = "asia-northeast3";
 const MAX_INSTANCES = 10;
@@ -34,6 +42,8 @@ const RELATED_SPOTS_TIMEOUT_MS = 3000;
 
 const HTML_CACHE_CONTROL = "public, max-age=300, s-maxage=600";
 const SITEMAP_CACHE_CONTROL = "public, max-age=600, s-maxage=3600";
+// 색인은 장비 카탈로그 요약을 이만큼만 기다린다(docs/gear/GearPagesSpec.md GP-4).
+const CATALOG_WAIT_TIMEOUT_MS = 2000;
 // 에러·폴백 응답은 짧게 캐시한다(§1).
 const ERROR_CACHE_CONTROL = "public, max-age=60, s-maxage=60";
 
@@ -89,7 +99,10 @@ const REGION_LABEL = {
 
 const DETAIL_PATH_PREFIX = "camp-share";
 const LIST_PATH_PREFIX = "camp-spots";
-const SITEMAP_PATH = "sitemap.xml";
+const SITEMAP_INDEX_PATH = "sitemap.xml";
+const SITEMAP_PAGES_PATH = "sitemap-pages.xml";
+// public/ 의 정적 소개·질문 페이지(GearPagesSpec GP-6·GP-7).
+const STATIC_PAGE_PATHS = ["/en/", "/ja/", "/faq/", "/en/faq/", "/ja/faq/"];
 
 const ROOT_DIV_PATTERN = /<div id="root"><\/div>/i;
 
@@ -168,8 +181,12 @@ export const parseCampSpotPath = (path) => {
   const pathOnly = String(path || "").split(/[?#]/)[0];
   const segments = pathOnly.split("/").filter((segment) => segment.length > 0);
 
-  if (segments.length === 1 && segments[0] === SITEMAP_PATH) {
-    return {kind: "sitemap"};
+  if (segments.length === 1 && segments[0] === SITEMAP_INDEX_PATH) {
+    return {kind: "sitemapIndex"};
+  }
+
+  if (segments.length === 1 && segments[0] === SITEMAP_PAGES_PATH) {
+    return {kind: "sitemapPages"};
   }
 
   if (segments.length === 1 && segments[0] === LIST_PATH_PREFIX) {
@@ -673,7 +690,7 @@ export const buildRegionResponse = (template, rawRegion, indexableSpots) => {
   );
 };
 
-const toSitemapUrl = (path, lastmod) => {
+export const toSitemapUrl = (path, lastmod) => {
   const lastmodTag = lastmod ? `\n    <lastmod>${lastmod}</lastmod>` : "";
 
   return `  <url>\n    <loc>${escapeHtml(`${WEB_BASE_URL}${path}`)}</loc>` +
@@ -686,10 +703,15 @@ const readLastmod = (updatedAt) => {
   return match ? match[1] : "";
 };
 
-// 사이트맵(§7). 색인 대상이 없으면 `/` 만.
+export const buildUrlsetXml = (urlTags) =>
+  `<?xml version="1.0" encoding="UTF-8"?>\n` +
+  `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+  `${urlTags.join("\n")}\n</urlset>\n`;
+
+// 사이트맵(§7, /sitemap-pages.xml). 색인 대상 박지가 없으면 `/` 와 정적 페이지만.
 // extraEntries: [{path, lastmod}] — 여행 둘러보기 공개 페이지(앱 TripExchange.md TX-11).
 export const buildSitemapXml = (indexableSpots, extraEntries = []) => {
-  const urls = [toSitemapUrl("/", "")];
+  const urls = ["/", ...STATIC_PAGE_PATHS].map((path) => toSitemapUrl(path, ""));
 
   if (indexableSpots.length > 0) {
     urls.push(toSitemapUrl(getRegionListPath(), ""));
@@ -713,10 +735,34 @@ export const buildSitemapXml = (indexableSpots, extraEntries = []) => {
   // 한 파일 상한 50,000(sitemaps.org). 박지 항목이 앞이라 넘치면 뒤쪽 여행·장비 항목부터 빠진다.
   const capped = urls.slice(0, MAX_SITEMAP_URLS);
 
-  return `<?xml version="1.0" encoding="UTF-8"?>\n` +
-    `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
-    `${capped.join("\n")}\n</urlset>\n`;
+  return buildUrlsetXml(capped);
 };
+
+// 사이트맵 색인(/sitemap.xml, GearPagesSpec GP-4).
+// gearLastmod: 장비 파일들이 나온 카탈로그 요약의 생성 시각.
+export const buildSitemapIndexXml = (gearSitemapCount, gearLastmod = "") => {
+  const toTag = (path, lastmod) =>
+    `  <sitemap>\n    <loc>${escapeHtml(`${WEB_BASE_URL}${path}`)}</loc>` +
+    `${lastmod ? `\n    <lastmod>${escapeHtml(lastmod)}</lastmod>` : ""}\n  </sitemap>`;
+  const tags = [
+    toTag(`/${SITEMAP_PAGES_PATH}`, ""),
+    ...Array.from({length: gearSitemapCount}, (_value, index) =>
+      toTag(`/sitemap-gear-${index + 1}.xml`, gearLastmod)),
+  ];
+
+  return `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+    `${tags.join("\n")}\n</sitemapindex>\n`;
+};
+
+// 카탈로그 요약이 없으면(null) 장비 파일을 빼고 짧게 캐시한다.
+export const buildSitemapIndexResponse = (catalog) => ({
+  status: 200,
+  xml: catalog === null ?
+    buildSitemapIndexXml(0) :
+    buildSitemapIndexXml(getGearSitemapCount(catalog), catalog.generatedAt),
+  cacheControl: catalog === null ? ERROR_CACHE_CONTROL : GEAR_SITEMAP_CACHE_CONTROL,
+});
 
 // 읽기 실패(null)면 그 몫을 빼고 짧게 캐시한다(§7). tripEntries 는 공유 여행 항목.
 export const buildSitemapResponse = (indexableSpots, tripEntries = []) => ({
@@ -731,62 +777,12 @@ export const buildSitemapResponse = (indexableSpots, tripEntries = []) => ({
 export const hasPossibleIndexableSpots = (config) =>
   config.enabled === true || readArray(config.includeIds).length > 0;
 
-// TTL 캐시 + 진행 중 읽기 공유. 실패하면 공유를 비우고 다음 요청이 다시 읽는다.
-export const createCachedLoader = ({load, ttlMs, now = () => Date.now()}) => {
-  let cache = {hasValue: false, value: null, fetchedAt: 0};
-  let pending = null;
-
-  const get = () => {
-    const isCacheFresh = cache.hasValue && now() - cache.fetchedAt < ttlMs;
-
-    if (isCacheFresh) {
-      return Promise.resolve(cache.value);
-    }
-
-    if (pending) {
-      return pending;
-    }
-
-    pending = load().then(
-        (value) => {
-          cache = {hasValue: true, value, fetchedAt: now()};
-          pending = null;
-
-          return value;
-        },
-        (error) => {
-          pending = null;
-
-          throw error;
-        },
-    );
-
-    return pending;
-  };
-
-  const getStale = () => (cache.hasValue ? cache.value : null);
-
-  return {get, getStale};
-};
-
 const getTemplateUrl = () => {
   if (process.env.FUNCTIONS_EMULATOR === "true") {
     return process.env.CAMP_SPOT_TEMPLATE_URL || EMULATOR_TEMPLATE_URL;
   }
 
   return PROD_TEMPLATE_URL;
-};
-
-const withTimeout = (promise, timeoutMs, label) => {
-  let timer;
-  const timeout = new Promise((_resolve, reject) => {
-    timer = setTimeout(
-        () => reject(new Error(`${label} timed out`)),
-        timeoutMs,
-    );
-  });
-
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 };
 
 const fetchTemplate = async () => {
@@ -798,7 +794,7 @@ const fetchTemplate = async () => {
     throw new Error(`template fetch failed: ${response.status}`);
   }
 
-  const text = await response.text();
+  const text = stripHomeOnly(await response.text());
 
   if (!/<\/head\s*>/i.test(text)) {
     throw new Error("template has no </head>");
@@ -889,19 +885,19 @@ const sendHtml = (res, {status, html, cacheControl}) => {
   res.status(status).send(html);
 };
 
-const handleSitemap = async (res) => {
+const sendXml = (res, {status, xml, cacheControl}) => {
+  res.set("Content-Type", "application/xml; charset=utf-8");
+  res.set("Cache-Control", cacheControl);
+  res.status(status).send(xml);
+};
+
+const handleSitemapPages = async (res) => {
   const [indexableSpots, tripEntries] = await Promise.all([
     readIndexableSpots(SPOTS_READ_TIMEOUT_MS),
     readTripSitemapEntries(),
   ]);
-  const {status, xml, cacheControl} = buildSitemapResponse(
-      indexableSpots,
-      tripEntries,
-  );
 
-  res.set("Content-Type", "application/xml; charset=utf-8");
-  res.set("Cache-Control", cacheControl);
-  res.status(status).send(xml);
+  sendXml(res, buildSitemapResponse(indexableSpots, tripEntries));
 };
 
 const handleDetail = async (res, id) => {
@@ -942,6 +938,8 @@ const handleRegion = async (res, region) => {
 export const campSpotPages = onRequest({
   region: REGION,
   maxInstances: MAX_INSTANCES,
+  // /sitemap.xml 이 장비 카탈로그 요약도 메모리에 올린다(GearPagesSpec GP-8). 기본 256MiB 는 여유가 작다.
+  memory: "512MiB",
 }, async (req, res) => {
   if (req.method !== "GET" && req.method !== "HEAD") {
     res.set("Allow", "GET, HEAD");
@@ -952,8 +950,15 @@ export const campSpotPages = onRequest({
 
   const route = parseCampSpotPath(req.path);
 
-  if (route.kind === "sitemap") {
-    await handleSitemap(res);
+  if (route.kind === "sitemapIndex") {
+    sendXml(res, buildSitemapIndexResponse(
+        await readGearCatalog(CATALOG_WAIT_TIMEOUT_MS)));
+
+    return;
+  }
+
+  if (route.kind === "sitemapPages") {
+    await handleSitemapPages(res);
 
     return;
   }

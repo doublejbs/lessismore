@@ -36,14 +36,16 @@ https://play.google.com/store/apps/details?id=com.doublejbs.useless&referrer=utm
 
 | 캠페인(`ct`·`utm_campaign`) | 페이지 | 위치(`utm_medium`) | 코드 |
 |---|---|---|---|
-| `app_intro` | 앱 소개 `/` | `badge` (머리·히어로·마무리 배지) | `StoreBadgesView` |
+| `app_intro` | 앱 소개 `/`, 정적 소개 `/en/`·`/ja/` | `badge` (머리·히어로·마무리 배지, 정적 소개의 설치 버튼) | `StoreBadgesView`, `public/en/index.html`·`public/ja/index.html`(값 직접 보유) |
 | `app_install` | `/app-install` (+ 알 수 없는 주소 `*` 폴백) | `redirect` (모바일 즉시 이동·설치 버튼) | `AppInstallView` |
 | `bag_share` | 배낭 공유 `/bag-share/:id` | `banner` | `AndroidAppBannerView` |
 | `camp_share` | 박지 공유 `/camp-share/:id` | `deeplink_fallback`, `banner` | `CampShareView` → `openAppScheme` |
 | `gear_share` | 장비 공유 `/gear-share/:id` | `deeplink_fallback`, `banner` | `GearShareView` → `openAppScheme` |
 | `group_invite` | 그룹 초대 `/group/:id` | `deeplink_fallback`, `banner`, `server_fallback`(템플릿을 못 가져왔을 때 서버 최소 HTML) | `GroupInviteView` → `openAppScheme`, `functions/groupInviteHtml.js` |
+| `gear_page` | 장비 공개 페이지 `/gear`·`/gear/:key`·`/gear/brand/:brand` (+ `/en`·`/ja`) | `server_page` (서버가 그린 페이지의 설치 버튼) | `functions/gearPages.js` |
+| `trip_exchange` | 공유 여행 공개 페이지 `/trips/:bagId`·`/trips/gear/:gearId` | `deep_link_fallback` (서버가 그린 페이지의 스토어 링크) | `functions/tripPages.js` |
 | `celebrate` | `/celebrate` | `banner` | `AndroidAppBannerView` |
-| `web_other` | 그 밖의 페이지(`/login`·`/info` 등) | `banner` | `AndroidAppBannerView` |
+| `web_other` | 그 밖의 페이지(`/login`·`/info` 등), 질문 페이지 `/faq/`·`/en/faq/`·`/ja/faq/` | `banner`, `badge`(질문 페이지의 설치 버튼) | `AndroidAppBannerView`, `public/**/faq/index.html`(값 직접 보유) |
 
 - `/`·`/app-install`·`/privacy`에서는 배너를 띄우지 않는다(현재 동작). 표의 `banner`는 배너가 뜨는 페이지에만 해당한다.
 - `popup`: `AppInstallPopupView`(웹 서비스 종료 안내 팝업)는 지금 어디서도 렌더하지 않는다. 다시 쓰면 띄우는 페이지의 캠페인을 prop으로 넘긴다.

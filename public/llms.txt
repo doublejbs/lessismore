@@ -1,0 +1,35 @@
+# useless
+
+> useless is a gear management app for backpacking and camping, available on iPhone (iOS) and Android in Korean, English and Japanese.
+
+## Facts
+
+- Gear catalog: more than 50,000 items, searchable by brand or product name. Users can also add gear manually, write notes and sort their gear.
+- Pack weight: users make a gear list for each trip, and the app adds up the total weight and shows the share of each category. Lists can be saved as templates.
+- Weight unit: grams only. Ounces and pounds are not supported.
+- LighterPack: a list can be imported by pasting a LighterPack share link.
+- Trip preparation: a weather forecast for the chosen destination and dates, a packing checklist, and a packing reminder the day before departure.
+- Groups: people join through an invite link and can see each other's packs and overlapping gear.
+- Sharing: users can browse trips and gear shared by others, comment, and take part in a community. Posts in other languages can be read with AI translation.
+- English and Japanese editions: free, with ads.
+- Korean edition: no ads, with an optional paid subscription called "useless Plus".
+- Campsite map: available in the Korean edition only.
+
+## Pages
+
+- [Home (Korean)](https://lessismore-7e070.web.app/): app introduction
+- [Home (English)](https://lessismore-7e070.web.app/en/): app introduction
+- [Home (Japanese)](https://lessismore-7e070.web.app/ja/): app introduction
+- [FAQ (Korean)](https://lessismore-7e070.web.app/faq/): questions and answers
+- [FAQ (English)](https://lessismore-7e070.web.app/en/faq/): questions and answers
+- [FAQ (Japanese)](https://lessismore-7e070.web.app/ja/faq/): questions and answers
+- [Gear by brand (Korean)](https://lessismore-7e070.web.app/gear): gear and weights
+- [Gear by brand (English)](https://lessismore-7e070.web.app/en/gear): gear and weights
+- [Gear by brand (Japanese)](https://lessismore-7e070.web.app/ja/gear): gear and weights
+- [Backpacking campsites in Korea (Korean)](https://lessismore-7e070.web.app/camp-spots): campsite list
+- [Privacy policy (Korean)](https://lessismore-7e070.web.app/privacy)
+
+## Download
+
+- [App Store](https://apps.apple.com/app/id6751174681)
+- [Google Play](https://play.google.com/store/apps/details?id=com.doublejbs.useless)

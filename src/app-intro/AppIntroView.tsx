@@ -6,9 +6,9 @@ import AppIntroHeaderView from './AppIntroHeaderView';
 import AppIntroHeroView from './AppIntroHeroView';
 import './AppIntroView.css';
 
-const PAGE_TITLE = 'useless — 백패킹·캠핑 장비 관리';
+const PAGE_TITLE = 'useless - 백패킹·캠핑 장비 관리, 배낭 무게 계산';
 const PAGE_DESCRIPTION =
-  '필요한 장비만, 배낭은 가볍게. 장비 무게를 정리하고 여행을 준비하는 백패킹 앱.';
+  'useless는 iPhone과 Android에서 쓰는 백패킹·캠핑 장비 관리 앱입니다. 5만 개 이상의 장비를 검색해 담고, 여행별 장비 목록으로 배낭 무게를 자동으로 합산하세요.';
 
 // 앱 소개 페이지(`/`, AppIntroSpec). 정적 페이지 — Firestore·로그인을 쓰지 않고 자동 이동도 없다.
 const AppIntroView: FC = () => {

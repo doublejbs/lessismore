@@ -11,9 +11,10 @@ import {
   buildRegionListMeta,
   buildRegionMeta,
   buildRegionResponse,
+  buildSitemapIndexResponse,
+  buildSitemapIndexXml,
   buildSitemapResponse,
   buildSitemapXml,
-  createCachedLoader,
   getIndexableSpots,
   getRegionLabel,
   getRelatedSpots,
@@ -26,6 +27,8 @@ import {
   renderRegionListBody,
   truncateDescription,
 } from "./campSpotPages.js";
+import {createCachedLoader} from "./asyncLoader.js";
+import {stripHomeOnly} from "./groupInviteHtml.js";
 
 const WEB = "https://lessismore-7e070.web.app";
 
@@ -217,7 +220,8 @@ test("지역 경로와 사이트맵 경로를 구분한다", () => {
     kind: "region",
     region: "강원",
   });
-  assert.deepEqual(parseCampSpotPath("/sitemap.xml"), {kind: "sitemap"});
+  assert.deepEqual(parseCampSpotPath("/sitemap.xml"), {kind: "sitemapIndex"});
+  assert.deepEqual(parseCampSpotPath("/sitemap-pages.xml"), {kind: "sitemapPages"});
   assert.deepEqual(parseCampSpotPath("/camp-share"), {kind: "unknown"});
   assert.deepEqual(parseCampSpotPath("/camp-spots/a/b"), {kind: "unknown"});
 });
@@ -491,14 +495,58 @@ test("템플릿 주입: head 태그 교체와 본문 삽입", () => {
   assert.match(page, /<style id="camp-spot-style">[\s\S]*\.cs-[\s\S]*<\/style>\s*<\/head>/);
 });
 
+test("템플릿: 배포본 index.html 의 홈 전용 구간만 지운다", () => {
+  const source = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const stripped = stripHomeOnly(source);
+
+  const jsonLd = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(source);
+  const graph = JSON.parse(jsonLd[1])["@graph"];
+
+  assert.deepEqual(graph.map((node) => node["@type"]), ["SoftwareApplication", "Organization"]);
+  assert.doesNotMatch(jsonLd[1], /offers|price|aggregateRating/);
+  assert.doesNotMatch(stripped, /ld\+json|home-only|SoftwareApplication/);
+  assert.match(stripped, /<title>/);
+  assert.match(stripped, /<div id="root"><\/div>/);
+  // 표시가 없는 옛 템플릿은 그대로 둔다.
+  assert.equal(stripHomeOnly("<head><title>a</title></head>"), "<head><title>a</title></head>");
+});
+
 // --- 사이트맵(§7) ---
 
-test("사이트맵: 색인 0건이면 / 만", () => {
+test("사이트맵: 색인 0건이면 /와 정적 페이지만", () => {
   const xml = buildSitemapXml([]);
 
   assert.match(xml, /^<\?xml version="1.0" encoding="UTF-8"\?>/);
   assert.match(xml, /<loc>https:\/\/lessismore-7e070.web.app\/<\/loc>/);
-  assert.equal((xml.match(/<url>/g) || []).length, 1);
+  assert.equal((xml.match(/<url>/g) || []).length, 6);
+  ["/en/", "/ja/", "/faq/", "/en/faq/", "/ja/faq/"].forEach((path) => {
+    assert.ok(xml.includes(`<loc>https://lessismore-7e070.web.app${path}</loc>`), path);
+  });
+});
+
+test("사이트맵 색인: 페이지 파일 + 장비 파일, 카탈로그 읽기 실패면 짧게 캐시", () => {
+  const xml = buildSitemapIndexXml(2);
+
+  assert.match(xml, /<sitemapindex xmlns=/);
+  assert.deepEqual(
+      [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]),
+      ["sitemap-pages.xml", "sitemap-gear-1.xml", "sitemap-gear-2.xml"]
+          .map((file) => `https://lessismore-7e070.web.app/${file}`),
+  );
+
+  const ok = buildSitemapIndexResponse(
+      {generatedAt: "2026-12-24T19:30:00.000Z", products: [], brands: []});
+
+  assert.match(ok.xml,
+      /sitemap-gear-1\.xml<\/loc>\s*<lastmod>2026-12-24T19:30:00\.000Z<\/lastmod>/);
+  assert.equal((ok.xml.match(/<lastmod>/g) || []).length, 1);
+  assert.equal(ok.cacheControl, "public, max-age=600, s-maxage=3600");
+
+  const failed = buildSitemapIndexResponse(null);
+
+  assert.match(failed.xml, /sitemap-pages\.xml/);
+  assert.doesNotMatch(failed.xml, /sitemap-gear/);
+  assert.equal(failed.cacheControl, "public, max-age=60, s-maxage=60");
 });
 
 test("사이트맵: 목록·지역·상세와 lastmod", () => {
@@ -508,7 +556,7 @@ test("사이트맵: 목록·지역·상세와 lastmod", () => {
   ];
   const xml = buildSitemapXml(indexable);
 
-  assert.equal((xml.match(/<url>/g) || []).length, 6);
+  assert.equal((xml.match(/<url>/g) || []).length, 11);
   assert.match(xml, /<loc>https:\/\/lessismore-7e070.web.app\/camp-spots<\/loc>/);
   assert.match(xml, /\/camp-spots\/%EA%B0%95%EC%9B%90<\/loc>/);
   assert.match(xml, /\/camp-spots\/%EC%A0%84%EB%82%A8%EA%B4%91%EC%A3%BC<\/loc>/);
@@ -567,12 +615,12 @@ test("에러·폴백 응답은 60초 캐시", () => {
       ERROR_CACHE);
 });
 
-test("사이트맵 응답: 읽기 실패면 / 만 + 60초 캐시", () => {
+test("사이트맵 응답: 읽기 실패면 /와 정적 페이지만 + 60초 캐시", () => {
   const failed = buildSitemapResponse(null);
 
   assert.equal(failed.status, 200);
   assert.equal(failed.cacheControl, ERROR_CACHE);
-  assert.equal((failed.xml.match(/<url>/g) || []).length, 1);
+  assert.equal((failed.xml.match(/<url>/g) || []).length, 6);
 
   assert.equal(
       buildSitemapResponse([]).cacheControl,

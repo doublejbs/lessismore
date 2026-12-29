@@ -1,3 +1,11 @@
+# AI 수집기를 포함해 모든 로봇에 같은 규칙을 적용한다(GearPagesSpec GP-7).
 User-agent: *
 Allow: /
+Disallow: /manage
+Disallow: /admin
+Disallow: /announcement
+Disallow: /celebrate
+Disallow: /login
+Disallow: /info
+
 Sitemap: https://lessismore-7e070.web.app/sitemap.xml
