@@ -10,7 +10,7 @@ import {
   formatGrams,
   formatKilograms,
   formatOunces,
-  formatPounds,
+  formatPoundOunces,
   formatPreviewWeight,
   readDay,
   readOptionalWeight,
@@ -25,6 +25,7 @@ import {
   createSharedBagReader,
   fixAnalyticsTitle,
   parseBagShareId,
+  renderBagBody,
 } from "./bagSharePages.js";
 
 const {KOREAN, ENGLISH, JAPANESE} = GearLanguage;
@@ -134,10 +135,10 @@ const createFirestore = (documents) => {
   };
 };
 
-const createReader = (documents) => {
-  const firestore = createFirestore(documents);
+const createReader = (documents, overrides = {}, options = {}) => {
+  const firestore = {...createFirestore(documents), ...overrides};
 
-  return {firestore, read: createSharedBagReader({getFirestore: () => firestore})};
+  return {firestore, read: createSharedBagReader({getFirestore: () => firestore, ...options})};
 };
 
 const getBody = (html) => html.slice(html.indexOf("<div id=\"bag-share-static\""));
@@ -175,18 +176,51 @@ test("단위는 g·oz 만 받는다", () => {
 
 // --- 무게 ---
 
-test("무게 환산과 반올림", () => {
+test("무게 환산과 반올림 (kg·g 는 그대로)", () => {
   assert.equal(formatKilograms(4351), "4.35kg");
-  assert.equal(formatPounds(4351), "9.59lb");
   assert.equal(formatKilograms(4500), "4.5kg");
   assert.equal(formatKilograms(4000), "4kg");
   assert.equal(formatKilograms(0), "0kg");
   assert.equal(formatGrams(1250), "1250g");
-  assert.equal(formatOunces(652), "23oz");
-  assert.equal(formatOunces(639), "22.5oz");
   assert.equal(formatPreviewWeight(1234, KOREAN), "1.2kg");
   assert.equal(formatPreviewWeight(1234, ENGLISH), "1.2 kg");
   assert.equal(formatPreviewWeight(40, KOREAN), "40g");
+});
+
+test("총 무게는 파운드 + 온스 정수, 온스는 한 번만 반올림한다", () => {
+  assert.equal(formatPoundOunces(4351), "9 lb 9 oz");
+  assert.equal(formatPoundOunces(4437), "9 lb 13 oz");
+  assert.equal(formatPoundOunces(907), "2 lb");
+  assert.equal(formatPoundOunces(454), "1 lb");
+  assert.equal(formatPoundOunces(453), "1 lb");
+  assert.equal(formatPoundOunces(1), "<1 oz");
+  assert.equal(formatPoundOunces(10), "<1 oz");
+  assert.equal(formatPoundOunces(0), "0 oz");
+  assert.equal(formatPoundOunces(240), "8 oz");
+});
+
+test("장비 무게는 온스 소수 첫째 자리, 1 lb 부터 파운드 + 온스", () => {
+  assert.equal(formatOunces(450), "15.9 oz");
+  assert.equal(formatOunces(652), "1 lb 7 oz");
+  assert.equal(formatOunces(639), "1 lb 6.5 oz");
+  assert.equal(formatOunces(539), "1 lb 3 oz");
+  assert.equal(formatOunces(1200), "2 lb 10.3 oz");
+  assert.equal(formatOunces(453), "1 lb");
+  assert.equal(formatOunces(85), "3 oz");
+  assert.equal(formatOunces(0), "0 oz");
+  assert.equal(formatOunces(0.01), "<0.1 oz");
+});
+
+test("온스가 16 으로 찍히지 않는다 (0..20000g 전부)", () => {
+  const isSixteen = (text) => /\b16(\.0)? oz\b/.test(text);
+
+  for (let grams = 0; grams <= 20000; grams += 1) {
+    const item = formatOunces(grams);
+    const total = formatPoundOunces(grams);
+
+    assert.equal(isSixteen(item), false, `item ${grams}g → ${item}`);
+    assert.equal(isSixteen(total), false, `total ${grams}g → ${total}`);
+  }
 });
 
 test("무게가 없거나 숫자가 아니면 null, 0 은 0", () => {
@@ -276,12 +310,12 @@ test("미리보기 제목·설명·주소", () => {
     url: `${WEB}/bag-share/${BAG_ID}`,
     robots: "noindex, follow",
   });
-  assert.equal(getMeta(BAG, ENGLISH).title, "영알 · 4.35 kg (9.59 lb)");
+  assert.equal(getMeta(BAG, ENGLISH).title, "영알 · 4.35 kg (9 lb 9 oz)");
   assert.equal(getMeta(BAG, ENGLISH).description,
       "4 items · Backpack 0.9 kg · Sleeping bag 0.9 kg · Tent 0.5 kg");
   assert.equal(getMeta(BAG, JAPANESE).title, "영알 · 4.35kg");
   assert.equal(getMeta({...BAG, name: " "}, KOREAN).title, "배낭 · 4.35kg");
-  assert.equal(getMeta({...BAG, name: null}, ENGLISH).title, "Pack · 4.35 kg (9.59 lb)");
+  assert.equal(getMeta({...BAG, name: null}, ENGLISH).title, "Pack · 4.35 kg (9 lb 9 oz)");
   assert.equal(getMeta({...BAG, name: undefined}, JAPANESE).title, "バックパック · 4.35kg");
 });
 
@@ -377,9 +411,16 @@ test("두 단위를 모두 그리고 처음에는 g 이 보인다", async () => 
   const {body} = await request();
 
   assert.match(body, /data-unit="g"/);
-  assert.match(body, /bs-g">4\.35kg<\/span><span class="bs-num bs-oz">9\.59lb</);
-  assert.match(body, /bs-g">539g<\/span><span class="bs-num bs-oz">19oz</);
+  assert.match(body, /bs-g">4\.35kg<\/span><span class="bs-num bs-oz">9 lb 9 oz</);
+  assert.match(body, /bs-g">539g<\/span><span class="bs-num bs-oz">1 lb 3 oz</);
   assert.match((await request({query: {unit: "oz"}})).body, /data-unit="oz"/);
+});
+
+test("1 oz 미만 표기의 < 는 한 번만 이스케이프한다", () => {
+  const body = renderBagBody(buildBagView({...BAG, weight: "10"}, ENGLISH), ENGLISH, "oz");
+
+  assert.match(body, /bs-oz">&lt;1 oz</);
+  assert.doesNotMatch(body, /&amp;lt;/);
 });
 
 test("언어 링크는 unit 을 유지하고 현재 언어를 표시한다", async () => {
@@ -540,11 +581,113 @@ test("읽기가 늦으면 실패로 끝낸다", async () => {
   await assert.rejects(read("b1"), /timed out/);
 });
 
+// --- 카탈로그 이름 보충 ---
+
+const ZOR = {name: "조르 숏/머미", company: "nemo", weight: 295, category: "mat", color: "네이비"};
+const ZOR_CATALOG = {name: "Zor Short Mummy", nameKorean: "조르 숏/머미 ", color: "Navy",
+  colorKorean: "네이비", company: "other", weight: 999, category: "tent"};
+
+const createCatalogDocuments = (gear, catalog) => ({
+  [`bag/${BAG_ID}`]: {...BAG, shared: true, userId: OWNER_ID, gears: ["gearIdOne"]},
+  [`users/${OWNER_ID}/gears/gearIdOne`]: gear,
+  ...(catalog ? {"gear/gearIdOne": catalog} : {}),
+});
+
+const readFilledGear = async (gear, catalog, language) =>
+  (await createReader(createCatalogDocuments(gear, catalog)).read(BAG_ID, language)).gears[0];
+
+test("한글 이름·색상을 카탈로그 값으로 바꾸고 나머지는 그대로 둔다", async () => {
+  const {firestore, read} = createReader(createCatalogDocuments(ZOR, ZOR_CATALOG));
+  const {statusCode, body} = await request({language: "en", readSharedBag: read});
+
+  assert.equal(statusCode, 200);
+  assert.match(body, /<p class="bs-label">Nemo<|<p class="bs-label">NEMO</);
+  assert.match(body, />Zor Short Mummy</);
+  assert.match(body, />295g<.* · Navy</);
+  assert.match(body, /id="gear-mat"/);
+  assert.doesNotMatch(body, /조르|네이비|gearIdOne|999g/);
+  assert.deepEqual(firestore.calls[2], {paths: ["gear/gearIdOne"],
+    fieldMask: ["name", "nameKorean", "nameJapanese", "color", "colorKorean"]});
+});
+
+test("일본어는 카탈로그의 일본어 이름이 먼저다", async () => {
+  const catalog = {...ZOR_CATALOG, nameJapanese: "ゾア ショート"};
+  const getName = async (entry) =>
+    buildBagView({gears: [await readFilledGear(ZOR, entry, JAPANESE)]}, JAPANESE)
+        .groups[0].rows[0].name;
+
+  assert.equal(await getName(catalog), "ゾア ショート");
+  assert.equal(await getName(ZOR_CATALOG), "Zor Short Mummy");
+});
+
+test("주인이 고쳤거나 카탈로그에 쓸 값이 없으면 바꾸지 않는다", async () => {
+  const renamed = {...ZOR, name: "내 매트", color: "남색"};
+  const hangulCatalog = {...ZOR_CATALOG, name: "조르 숏/머미", color: "네이비"};
+
+  assert.deepEqual(await readFilledGear(renamed, ZOR_CATALOG, ENGLISH), renamed);
+  assert.deepEqual(await readFilledGear(ZOR, null, ENGLISH), ZOR);
+  assert.deepEqual(await readFilledGear(ZOR, hangulCatalog, ENGLISH), ZOR);
+  assert.deepEqual(await readFilledGear(ZOR, {}, ENGLISH), ZOR);
+});
+
+test("이름과 색상은 따로 판단한다", async () => {
+  const renamed = await readFilledGear({...ZOR, name: "내 매트"}, ZOR_CATALOG, ENGLISH);
+  const recolored = await readFilledGear({...ZOR, color: "Red"}, ZOR_CATALOG, ENGLISH);
+  const koreanOnly = await readFilledGear(
+      {name: "Zor", color: "", colorKorean: "네이비"}, ZOR_CATALOG, ENGLISH);
+
+  assert.deepEqual([renamed.name, renamed.color], ["내 매트", "Navy"]);
+  assert.deepEqual([recolored.name, recolored.color], ["Zor Short Mummy", "Red"]);
+  assert.deepEqual([koreanOnly.name, koreanOnly.color], ["Zor", "Navy"]);
+});
+
+test("한국어이거나 한글이 없으면 카탈로그를 읽지 않는다", async () => {
+  const korean = createReader(createCatalogDocuments(ZOR, ZOR_CATALOG));
+  const english = createReader(createCatalogDocuments({name: "Duplex", color: "Olive"}, ZOR_CATALOG));
+
+  assert.match((await request({language: "ko", readSharedBag: korean.read})).body, /조르 숏\/머미/);
+  await english.read(BAG_ID, ENGLISH);
+  assert.equal(korean.firestore.calls.length, 2);
+  assert.equal(english.firestore.calls.length, 2);
+});
+
+test("카탈로그 읽기가 실패하거나 늦어도 원래 이름으로 200", async () => {
+  const documents = createCatalogDocuments(ZOR, ZOR_CATALOG);
+  const base = createFirestore(documents);
+  const readWith = (readCatalog) => createReader(documents, {
+    getAll: (...args) => (args[0].path.startsWith("gear/") ? readCatalog() : base.getAll(...args)),
+  }, {catalogTimeoutMs: 10}).read;
+
+  for (const readCatalog of [
+    () => Promise.reject(new Error("unavailable")), () => new Promise(() => {}),
+  ]) {
+    const {statusCode, body} = await request({language: "en", readSharedBag: readWith(readCatalog)});
+
+    assert.equal(statusCode, 200);
+    assert.match(body, /조르 숏\/머미/);
+  }
+});
+
+test("공유하지 않은 배낭은 영어 화면에서도 배낭만 읽는다", async () => {
+  const {firestore, read} = createReader({
+    ...createCatalogDocuments(ZOR, ZOR_CATALOG),
+    [`bag/${BAG_ID}`]: {...BAG, shared: false, userId: OWNER_ID, gears: ["gearIdOne"]},
+  });
+
+  assert.equal((await request({language: "en", readSharedBag: read})).statusCode, 404);
+  assert.deepEqual(firestore.calls.map(({paths}) => paths), [[`bag/${BAG_ID}`]]);
+});
+
 // --- 스크립트 ---
+
+// 본문의 인라인 스크립트 중 text 가 든 것.
+const findScript = (html, text) =>
+  [...getBody(html).matchAll(/<script>([\s\S]*?)<\/script>/g)]
+      .map((match) => match[1]).find((script) => script.includes(text));
 
 const runUnitScript = async ({search = "", stored = null, language = "ko-KR", isBlocked = false}) => {
   const {body} = await request();
-  const script = /<script>([\s\S]*?)<\/script>/.exec(getBody(body))[1];
+  const script = findScript(body, "document.currentScript.parentNode");
   let unit = null;
 
   runInNewContext(script, {
@@ -576,4 +719,128 @@ test("처음 단위: 주소 → 저장값 → en-US → g, 저장소가 막혀�
   assert.equal(await runUnitScript({language: "en-GB"}), "g");
   assert.equal(await runUnitScript({language: "en-US", isBlocked: true}), "oz");
   assert.equal(await runUnitScript({isBlocked: true}), "g");
+});
+
+// --- 앱 설치 배너(BS-8) ---
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const UserAgent = Object.freeze({
+  ANDROID: "Mozilla/5.0 (Linux; Android 16; Pixel 9) Chrome/143.0 Mobile Safari/537.36",
+  IPHONE: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) Mobile/15E148 Safari/604.1",
+  MAC: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/26.0 Safari/605.1.15",
+  WINDOWS: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/143.0 Safari/537.36",
+});
+
+const runBannerScript = async ({
+  userAgent = UserAgent.ANDROID, maxTouchPoints = 5, stored = null, isBlocked = false,
+} = {}) => {
+  const links = {android: {hidden: true}, ios: {hidden: true}};
+  const saved = {};
+  let close = null;
+  const button = {addEventListener: (type, listener) => {
+    assert.equal(type, "click");
+    close = listener;
+  }};
+  const banner = {
+    hidden: true,
+    querySelector: (selector) =>
+      (selector === "button" ? button : links[/"(\w+)"/.exec(selector)[1]]),
+  };
+
+  runInNewContext(findScript((await request()).body, "previousElementSibling"), {
+    navigator: {userAgent, maxTouchPoints},
+    document: {currentScript: {previousElementSibling: banner}},
+    window: {
+      get localStorage() {
+        if (isBlocked) {
+          throw new Error("blocked");
+        }
+
+        return {
+          getItem: (key) => (key === "app-banner-dismissed" ? stored : null),
+          setItem: (key, value) => {
+            saved[key] = value;
+          },
+        };
+      },
+    },
+  });
+
+  const shown = banner.hidden ?
+    [] :
+    Object.keys(links).filter((platform) => !links[platform].hidden);
+
+  return {shown, banner, saved, close};
+};
+
+test("배너는 공유 배낭 화면 맨 앞에 숨긴 채로 있고 문구는 언어를 따른다", async () => {
+  const texts = {
+    ko: ["배낭 무게를 재는 백패킹 앱", "설치", "배너 닫기"],
+    en: ["Pack weight app for backpackers", "Get app", "Close banner"],
+    ja: ["ザックの重量がわかる登山アプリ", "入手", "バナーを閉じる"],
+  };
+
+  for (const [language, [line, install, close]] of Object.entries(texts)) {
+    const body = getBody((await request({language})).body);
+
+    assert.match(body, /^<div id="bag-share-static"[^>]*><aside class="bs-banner"[^>]* hidden>/);
+    assert.ok(body.includes(`<p class="bs-banner-body">${line}</p>`));
+    assert.ok(body.includes(`<button type="button" aria-label="${close}">`));
+    assert.equal(body.split(` hidden>${install}</a>`).length - 1, 2);
+    assert.match(body, /<\/aside><script>/);
+  }
+});
+
+test("배너의 스토어 링크는 banner, 꼬리는 server_page", async () => {
+  const [banner, rest] = getBody((await request()).body).split("</aside>");
+
+  assert.match(banner, /data-platform="android" href="https:\/\/play\.google\.com[^"]*utm_medium%3Dbanner%26utm_campaign%3Dbag_share"/);
+  assert.match(banner, /data-platform="ios" href="https:\/\/apps\.apple\.com[^"]*pt=129546318&amp;ct=bag_share&amp;mt=8"/);
+  assert.doesNotMatch(banner, /server_page/);
+  assert.match(rest, /utm_medium%3Dserver_page%26utm_campaign%3Dbag_share/);
+  assert.doesNotMatch(rest, /utm_medium%3Dbanner/);
+});
+
+test("404·503 에는 배너가 없다", async () => {
+  const responses = [await request({bag: null}), await request({readSharedBag: async () => {
+    throw new Error("down");
+  }})];
+
+  assert.deepEqual(responses.map(({statusCode}) => statusCode), [404, 503]);
+  responses.forEach(({body}) =>
+    assert.doesNotMatch(getBody(body), /bs-banner|app-banner-dismissed/));
+});
+
+test("배너는 휴대폰에서만 기기에 맞는 버튼으로 보인다", async () => {
+  const getShown = async (options) => (await runBannerScript(options)).shown;
+
+  assert.deepEqual(await getShown({userAgent: UserAgent.ANDROID}), ["android"]);
+  assert.deepEqual(await getShown({userAgent: UserAgent.IPHONE}), ["ios"]);
+  assert.deepEqual(await getShown({userAgent: UserAgent.MAC, maxTouchPoints: 5}), ["ios"]);
+  assert.deepEqual(await getShown({userAgent: UserAgent.MAC, maxTouchPoints: 0}), []);
+  assert.deepEqual(await getShown({userAgent: UserAgent.WINDOWS, maxTouchPoints: 10}), []);
+});
+
+test("닫은 지 7일이 안 되면 숨기고, 이상한 값·막힌 저장소에서는 보인다", async () => {
+  const getShown = async (options) => (await runBannerScript(options)).shown;
+
+  assert.deepEqual(await getShown({stored: String(Date.now() - DAY_MS)}), []);
+  assert.deepEqual(await getShown({stored: String(Date.now() - 8 * DAY_MS)}), ["android"]);
+  assert.deepEqual(await getShown({stored: "garbage"}), ["android"]);
+  assert.deepEqual(await getShown({stored: ""}), ["android"]);
+  assert.deepEqual(await getShown({isBlocked: true}), ["android"]);
+});
+
+test("배너를 닫으면 숨기고 닫은 시각을 저장한다", async () => {
+  const before = Date.now();
+  const {banner, saved, close} = await runBannerScript();
+
+  close();
+  assert.equal(banner.hidden, true);
+  assert.ok(Number(saved["app-banner-dismissed"]) >= before);
+
+  const blocked = await runBannerScript({isBlocked: true});
+
+  blocked.close();
+  assert.equal(blocked.banner.hidden, true);
 });
