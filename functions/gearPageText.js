@@ -112,6 +112,9 @@ export const GEAR_TEXT = Object.freeze({
     siteIntro: "uselessは、バックパッキングのギアを管理して旅の準備ができるアプリです。",
     lighterPackPath: "/ja/lighterpack-alternative/",
     lighterPackLabel: "LighterPackのリストを取り込む",
+    // 일본어에만 있는 페이지라 다른 언어에는 두지 않는다.
+    gearWeightPath: "/ja/gear-weight/",
+    gearWeightLabel: "テント泊装備の重量一覧",
     productTitle: (fullName) => `${fullName} の重量・スペック`,
     weightSentence: (fullName, weight) => `${fullName}の重量は${weight}です。`,
     rangeSentence: (fullName, weight, attributes) => attributes.length > 0 ?
