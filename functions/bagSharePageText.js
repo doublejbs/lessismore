@@ -17,6 +17,7 @@ export const BAG_SHARE_TEXT = Object.freeze({
     consumable: "소모품",
     consumables: "소모품",
     base: "핵심 장비",
+    breakdownLabel: "카테고리별 무게",
     categories: "카테고리",
     gearCount: (count) => `장비 ${count}개`,
     unnamedGear: "이름 없는 장비",
@@ -41,6 +42,7 @@ export const BAG_SHARE_TEXT = Object.freeze({
     consumable: "Consumable",
     consumables: "Consumables",
     base: "Big 3",
+    breakdownLabel: "Weight by category",
     categories: "Categories",
     gearCount: (count) => `${count} ${count === 1 ? "item" : "items"}`,
     unnamedGear: "Unnamed gear",
@@ -65,6 +67,7 @@ export const BAG_SHARE_TEXT = Object.freeze({
     consumable: "消耗品",
     consumables: "消耗品",
     base: "主要装備",
+    breakdownLabel: "カテゴリー別の重量",
     categories: "カテゴリー",
     gearCount: (count) => `ギア${count}個`,
     unnamedGear: "名前のないギア",
@@ -269,6 +272,10 @@ const TENTHS_PER_POUND = OUNCES_PER_POUND * 10;
 
 export const formatKilograms = (grams) => `${round(grams / 1000, 2)}kg`;
 export const formatGrams = (grams) => `${round(grams, 2)}g`;
+
+// 카테고리 무게(BS-4). 반올림한 값으로 갈라 `1000g` 이 나오지 않는다.
+export const formatCategoryWeight = (grams) =>
+  round(grams, 2) >= 1000 ? formatKilograms(grams) : formatGrams(grams);
 
 // 총 무게(BS-4): 온스를 정수로 한 번 반올림한 뒤 파운드로 나눈다. 0 이 아니면서 1 oz 미만이면 `<1 oz`.
 // 반환값은 HTML 이스케이프 전 문자열이다. `<` 는 그리는 자리에서 한 번만 이스케이프한다.

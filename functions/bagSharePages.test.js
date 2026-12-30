@@ -6,6 +6,7 @@ import {runInNewContext} from "node:vm";
 import {buildMinimalTemplate} from "./campSpotPages.js";
 import {GearLanguage} from "./gearKeys.js";
 import {
+  formatCategoryWeight,
   formatDateRange,
   formatGrams,
   formatKilograms,
@@ -355,14 +356,16 @@ const readRoleWeights = async (gearRoles, options) => {
   return [view.totalWeight, view.baseWeight, view.wornWeight, view.consumableWeight];
 };
 
+// 한 단위만 남기고 태그를 뺀 글.
+const readText = (html, isOunce = false) => html
+    .replace(new RegExp(`<span class="bs-num ${isOunce ? "bs-g" : "bs-oz"}">[^<]*</span>`, "g"), "")
+    .replace(/<[^>]*>/g, "");
+
 // 태그를 뺀 기본 무게 줄. isOunce 면 lb·oz, 아니면 kg·g 만 남긴다. 줄이 없으면 null.
 const getRoleLine = (html, isOunce = false) => {
   const match = /<p class="bs-roles">(.*?)<\/p>/.exec(getBody(html));
-  const hidden = isOunce ? "bs-g" : "bs-oz";
 
-  return match && match[1]
-      .replace(new RegExp(`<span class="bs-num ${hidden}">[^<]*</span>`, "g"), "")
-      .replace(/<[^>]*>/g, "");
+  return match && readText(match[1], isOunce);
 };
 
 test("기본 무게는 총 무게에서 착용과 소모품을 뺀 값", async () => {
@@ -414,12 +417,12 @@ test("기본 무게 줄과 장비 메타는 언어와 단위를 따른다", asyn
   const readSharedBag = createRoleReader({jacketId: "worn"});
   const expected = {
     ko: ["기본 무게 1.2kg · 착용 0.3kg · 소모품 0.5kg",
-      "기본 무게 2 lb 10 oz · 착용 11 oz · 소모품 1 lb 2 oz", "착용", "소모품", "핵심 장비 60%"],
+      "기본 무게 2 lb 10 oz · 착용 11 oz · 소모품 1 lb 2 oz", "착용", "소모품", "핵심 장비"],
     en: ["Base weight 1.2kg · Worn 0.3kg · Consumables 0.5kg",
       "Base weight 2 lb 10 oz · Worn 11 oz · Consumables 1 lb 2 oz",
-      "Worn", "Consumable", "Big 3 60%"],
+      "Worn", "Consumable", "Big 3"],
     ja: ["ベースウェイト 1.2kg · 着用 0.3kg · 消耗品 0.5kg",
-      "ベースウェイト 2 lb 10 oz · 着用 11 oz · 消耗品 1 lb 2 oz", "着用", "消耗品", "主要装備 60%"],
+      "ベースウェイト 2 lb 10 oz · 着用 11 oz · 消耗品 1 lb 2 oz", "着用", "消耗品", "主要装備"],
   };
 
   for (const [language, texts] of Object.entries(expected)) {
@@ -430,7 +433,8 @@ test("기본 무게 줄과 장비 메타는 언어와 단위를 따른다", asyn
     assert.equal(getRoleLine(body, true), ounces);
     assert.ok(body.includes(`>10.6 oz</span> · Black · ${worn}</p>`), worn);
     assert.ok(body.includes(`>1 lb 1.6 oz</span> · ${consumable}</p>`), consumable);
-    assert.ok(body.includes(core), core);
+    assert.ok(body.includes(`>${core}</span>`), core);
+    assert.ok(body.includes(">60%</span>"));
     assert.doesNotMatch(getBody(body), /tentId|jacketId|foodId/);
   }
 });
@@ -451,6 +455,94 @@ test("링크 미리보기에는 기본 무게가 없다", async () => {
   assert.match(body, /<title>Trip · 2kg<\/title>/);
   assert.doesNotMatch(body.slice(0, body.indexOf("</head>")).replace(/<style[\s\S]*?<\/style>/g, ""),
       /기본 무게|착용|소모품/);
+});
+
+// --- 무게 구성표(BS-5) ---
+
+const BREAKDOWN_GEARS = [["mat", 520], ["sleeping_bag", 820], ["tent", 1140], ["backpack", 600],
+  ["furniture", 680], ["clothing", 369], ["cooking", 175], ["electronic", 150], ["lantern", 73],
+].map(([category, weight]) => ({name: `gear-${category}`, category, weight}));
+
+const renderBreakdownBody = (gears, language = KOREAN) =>
+  renderBagBody(buildBagView({name: "굴업도", gears}, language), language);
+
+const readBreakdown = (body, isOunce = false) => {
+  const match = /<ul class="bs-legend"[^>]*>(.*?)<\/ul>/.exec(body);
+
+  return match && [...match[1].matchAll(/<li>(.*?)<\/li>/g)].map(([, row]) => readText(row, isOunce));
+};
+
+const readGroupTitles = (body, isOunce = false) =>
+  [...body.matchAll(/<h3 class="bs-group-title">(.*?)<\/h3>/g)]
+      .map(([, title]) => readText(title, isOunce));
+
+test("카테고리 무게는 1kg 부터 kg, 그 아래는 g", () => {
+  assert.equal(formatCategoryWeight(3080), "3.08kg");
+  assert.equal(formatCategoryWeight(1000), "1kg");
+  assert.equal(formatCategoryWeight(999), "999g");
+  assert.equal(formatCategoryWeight(999.999), "1kg");
+  assert.equal(formatCategoryWeight(0.1 + 0.2), "0.3g");
+  assert.equal(formatCategoryWeight(1234.5678), "1.23kg");
+  assert.equal(formatCategoryWeight(0), "0g");
+});
+
+test("구성표는 카테고리마다 이름·무게·비중, 핵심 장비 아래에 구성을 적는다", () => {
+  const body = renderBreakdownBody(BREAKDOWN_GEARS);
+
+  assert.deepEqual(readBreakdown(body), [
+    "핵심 장비 3.08kg 68%배낭 600g · 텐트 1.14kg · 침낭 820g · 매트 520g",
+    "가구 680g 15%", "의류 369g 8%", "조리 175g 4%", "전자기기 150g 3%", "랜턴 73g 2%",
+  ]);
+  assert.match(body, /<ul class="bs-legend" role="list" aria-label="카테고리별 무게">/);
+
+  const total = buildBagView({gears: BREAKDOWN_GEARS}, KOREAN).breakdown
+      .reduce((sum, {weight}) => sum + weight, 0);
+
+  assert.equal(total, 4527);
+});
+
+test("구성표는 언어와 단위를 따른다", () => {
+  const english = renderBreakdownBody(BREAKDOWN_GEARS, ENGLISH);
+  const japanese = renderBreakdownBody(BREAKDOWN_GEARS, JAPANESE);
+
+  assert.equal(readBreakdown(english)[0],
+      "Big 3 3.08kg 68%Backpack 600g · Tent 1.14kg · Sleeping bag 820g · Sleeping pad 520g");
+  assert.equal(readBreakdown(english, true)[0], "Big 3 6 lb 13 oz 68%" +
+    "Backpack 1 lb 5 oz · Tent 2 lb 8 oz · Sleeping bag 1 lb 13 oz · Sleeping pad 1 lb 2 oz");
+  assert.equal(readBreakdown(english, true)[1], "Furniture 1 lb 8 oz 15%");
+  assert.match(english, /aria-label="Weight by category"/);
+  assert.match(readBreakdown(japanese)[0], /^主要装備 3\.08kg 68%/);
+  assert.match(japanese, /aria-label="カテゴリー別の重量"/);
+});
+
+test("핵심 장비는 담긴 것만 적고, 넷 다 없으면 행이 없다", () => {
+  const pick = (...categories) =>
+    BREAKDOWN_GEARS.filter(({category}) => categories.includes(category));
+
+  assert.deepEqual(readBreakdown(renderBreakdownBody(pick("tent", "furniture"))),
+      ["핵심 장비 1.14kg 63%텐트 1.14kg", "가구 680g 37%"]);
+  assert.deepEqual(readBreakdown(renderBreakdownBody(pick("furniture"))), ["가구 680g 100%"]);
+});
+
+test("무게가 0인 카테고리는 0 으로 적고, 하나도 모르면 막대와 표가 없다", () => {
+  const unknown = [{name: "텐트", category: "tent"}, {name: "수저", category: "cooking", weight: 0}];
+  const body = renderBreakdownBody([...unknown, {name: "의자", category: "furniture", weight: 500}]);
+
+  assert.deepEqual(readBreakdown(body), ["가구 500g 100%", "핵심 장비 0g 0%텐트 0g", "조리 0g 0%"]);
+  assert.equal(readBreakdown(body, true)[2], "조리 0 oz 0%");
+  assert.equal(/<div class="bs-bar"[^>]*>(.*?)<\/div>/.exec(body)[1].split("<span").length - 1, 1);
+  assert.doesNotMatch(renderBreakdownBody(unknown), /class="bs-(bar|legend)"/);
+});
+
+test("목록의 카테고리 제목에 소계를 붙이고 0이면 이름만, 칩은 이름만", () => {
+  const body = renderBreakdownBody([
+    BREAKDOWN_GEARS[2], {name: "폴", category: "tent", weight: 60.5}, {name: "컵", category: "cooking"},
+  ]);
+
+  assert.deepEqual(readGroupTitles(body), ["텐트 1.2kg", "조리"]);
+  assert.deepEqual(readGroupTitles(body, true), ["텐트 2 lb 10 oz", "조리"]);
+  assert.match(body, /<a href="#gear-tent"><span>텐트<\/span><\/a>/);
+  assert.match(body, /<section class="bs-group" id="gear-tent">/);
 });
 
 // --- 지표 ---
@@ -513,7 +605,7 @@ test("공유 배낭: 언어별 문구·이름·날짜", async () => {
   assert.equal(korean.statusCode, 200);
   assert.match(korean.body, /<html lang="ko">/);
   assert.match(korean.body, /data-bag-share-state="ok"/);
-  ["총 무게", "장비 4개", "2026.11.14 ~ 2026.11.15", "지팩스", "듀플렉스", " · 올리브", "핵심 장비 97%",
+  ["총 무게", "장비 4개", "2026.11.14 ~ 2026.11.15", "지팩스", "듀플렉스", " · 올리브", ">핵심 장비<", ">97%<",
   ].forEach((text) => assert.ok(korean.body.includes(text), text));
 
   const english = await request({language: "ko-KR", query: {lang: "en"}});
