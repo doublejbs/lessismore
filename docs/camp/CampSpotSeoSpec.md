@@ -132,7 +132,7 @@
 
 - `/sitemap.xml`은 **사이트맵 색인**이다(2026-12-24, [GearPagesSpec.md](../gear/GearPagesSpec.md) GP-4): `/sitemap-pages.xml` + 장비 파일 `/sitemap-gear-{n}.xml`. 장비 파일은 `gearPages`가 그린다.
   - 장비 파일 수는 하루 한 번 만드는 장비 카탈로그 요약(GP-8)에서 센다. 요약을 2초까지만 기다리고, 없으면 `/sitemap-pages.xml`만 담아 `public, max-age=60, s-maxage=60`으로 돌려준다.
-- `/sitemap-pages.xml` 항목: `/`와 정적 소개·질문 페이지(`/en/`·`/ja/`·`/faq/`·`/en/faq/`·`/ja/faq/`, 항상), 그리고 색인 대상이 1건 이상이면 `/camp-spots`, 색인 대상이 있는 각 `/camp-spots/{region}`(앞뒤 공백을 뺀 지역, 빈 지역 제외), 각 색인 대상 `/camp-share/{id}`(`lastmod` = `updatedAt` 날짜, 없으면 생략), 공유 여행 페이지(앱 레포 TripExchange TX-11).
+- `/sitemap-pages.xml` 항목: `/`와 정적 페이지(소개 `/en/`·`/ja/`, 질문 `/faq/`·`/en/faq/`·`/ja/faq/`, LighterPack 소개 `/lighterpack-alternative/`·`/en/lighterpack-alternative/`·`/ja/lighterpack-alternative/`, 일본어 무게 안내 `/ja/gear-weight/`, 항상), 그리고 색인 대상이 1건 이상이면 `/camp-spots`, 색인 대상이 있는 각 `/camp-spots/{region}`(앞뒤 공백을 뺀 지역, 빈 지역 제외), 각 색인 대상 `/camp-share/{id}`(`lastmod` = `updatedAt` 날짜, 없으면 생략), 공유 여행 페이지(앱 레포 TripExchange TX-11).
 - 박지가 추가·변경되면 다음 캐시 만료(최대 10분 + CDN 1시간) 뒤 반영된다. 재빌드가 필요 없다.
 - Firestore 읽기에 실패하면 그 몫을 뺀 사이트맵을 돌려준다(빈 응답·5xx로 크롤러가 사이트맵을 버리지 않게). 이 응답은 `public, max-age=60, s-maxage=60`(§1).
 
