@@ -431,8 +431,8 @@ test("기본 무게 줄과 장비 메타는 언어와 단위를 따른다", asyn
 
     assert.equal(getRoleLine(body), grams);
     assert.equal(getRoleLine(body, true), ounces);
-    assert.ok(body.includes(`>10.6 oz</span> · Black · ${worn}</p>`), worn);
-    assert.ok(body.includes(`>1 lb 1.6 oz</span> · ${consumable}</p>`), consumable);
+    assert.ok(body.includes(`>10.6 oz</span> · Black · <span class="bs-role">${worn}</span></p>`), worn);
+    assert.ok(body.includes(`>1 lb 1.6 oz</span> · <span class="bs-role">${consumable}</span></p>`), consumable);
     assert.ok(body.includes(`>${core}</span>`), core);
     assert.ok(body.includes(">60%</span>"));
     assert.doesNotMatch(getBody(body), /tentId|jacketId|foodId/);
@@ -543,6 +543,147 @@ test("목록의 카테고리 제목에 소계를 붙이고 0이면 이름만, �
   assert.deepEqual(readGroupTitles(body, true), ["텐트 2 lb 10 oz", "조리"]);
   assert.match(body, /<a href="#gear-tent"><span>텐트<\/span><\/a>/);
   assert.match(body, /<section class="bs-group" id="gear-tent">/);
+});
+
+// --- 장비 수량(BS-10) ---
+
+const QUANTITY_GEARS = {
+  sockId: {name: "Socks", weight: 60, category: "clothing", color: "Black"},
+  gasId: {name: "Gas", weight: "370", category: "cooking"},
+  padId: {name: "Pad", weight: 410, category: "mat"},
+  tentId: {name: "Tent", weight: 1140, category: "tent"},
+  strapId: {name: "Strap", category: "etc"},
+};
+const QUANTITIES = {sockId: 3, gasId: 2, padId: 2, strapId: 3};
+const QUANTITY_ROLES = {sockId: "worn", gasId: "consumable"};
+
+const createQuantityReader = (fields = {}) => {
+  const documents = {[`bag/${BAG_ID}`]: {name: "Trip", weight: 2880, shared: true,
+    userId: OWNER_ID, gears: Object.keys(QUANTITY_GEARS), ...fields}};
+
+  Object.entries(QUANTITY_GEARS).forEach(([id, gear]) => {
+    documents[`users/${OWNER_ID}/gears/${id}`] = gear;
+  });
+
+  return createReader(documents).read;
+};
+
+const readMetas = (body, isOunce = false) =>
+  [...body.matchAll(/<p class="bs-meta">(.*?)<\/p>/g)].map(([, meta]) => readText(meta, isOunce));
+
+test("총 무게 = 기본 + 착용 + 소모품 = 구성표 합 = 소계 합, 착용은 한 개만", async () => {
+  const sum = (entries) => entries.reduce((total, {weight}) => total + weight, 0);
+  const getView = async (fields) =>
+    buildBagView(await createQuantityReader(fields)(BAG_ID), KOREAN);
+
+  for (const weight of [2880, undefined]) {
+    const view = await getView({gearQuantities: QUANTITIES, gearRoles: QUANTITY_ROLES, weight});
+
+    assert.deepEqual([view.totalWeight, view.baseWeight, view.wornWeight, view.consumableWeight],
+        [2880, 2080, 60, 740]);
+    assert.equal(sum(view.breakdown), 2880);
+    assert.equal(sum(view.groups), 2880);
+    assert.equal(view.gearCount, 5);
+  }
+
+  const consumable = await getView({gearQuantities: QUANTITIES,
+    gearRoles: {sockId: "consumable", gasId: "carried"}});
+
+  assert.deepEqual([consumable.baseWeight, consumable.wornWeight, consumable.consumableWeight],
+      [2700, 0, 180]);
+});
+
+test("수량은 세 언어와 두 단위로 적고 장비 N개는 종류 수다", async () => {
+  const readSharedBag =
+    createQuantityReader({gearQuantities: QUANTITIES, gearRoles: QUANTITY_ROLES});
+  const expected = {
+    ko: {count: "장비 5개", worn: "착용 1개", consumable: "소모품",
+      core: "핵심 장비 1.96kg 68%텐트 1.14kg · 매트 ×2 820g",
+      ounceCore: "핵심 장비 4 lb 5 oz 68%텐트 2 lb 8 oz · 매트 ×2 1 lb 13 oz"},
+    en: {count: "5 items", worn: "1 worn", consumable: "Consumable",
+      core: "Big 3 1.96kg 68%Tent 1.14kg · Sleeping pad ×2 820g",
+      ounceCore: "Big 3 4 lb 5 oz 68%Tent 2 lb 8 oz · Sleeping pad ×2 1 lb 13 oz"},
+    ja: {count: "ギア5個", worn: "着用1個", consumable: "消耗品",
+      core: "主要装備 1.96kg 68%テント 1.14kg · マット ×2 820g",
+      ounceCore: "主要装備 4 lb 5 oz 68%テント 2 lb 8 oz · マット ×2 1 lb 13 oz"},
+  };
+
+  for (const [language, {count, worn, consumable, core, ounceCore}] of Object.entries(expected)) {
+    const {body} = await request({language, readSharedBag});
+
+    assert.deepEqual(readMetas(body), ["1140g", "820g · 410g × 2",
+      `740g · 370g × 2 · ${consumable}`, `180g · 60g × 3 · Black · ${worn}`, "×3"]);
+    assert.deepEqual(readMetas(body, true), ["2 lb 8.2 oz", "1 lb 12.9 oz · 14.5 oz × 2",
+      `1 lb 10.1 oz · 13.1 oz × 2 · ${consumable}`, `6.3 oz · 2.1 oz × 3 · Black · ${worn}`, "×3"]);
+    assert.equal(readBreakdown(body)[0], core);
+    assert.equal(readBreakdown(body, true)[0], ounceCore);
+    assert.ok(body.includes(`>${count}</h2>`), count);
+    assert.doesNotMatch(getBody(body), /sockId|gasId|padId|strapId/);
+  }
+
+  const {body} = await request({readSharedBag});
+
+  assert.equal(getRoleLine(body), "기본 무게 2.08kg · 착용 0.06kg · 소모품 0.74kg");
+  assert.deepEqual(readGroupTitles(body), ["텐트 1.14kg", "매트 820g", "조리 740g", "의류 180g", "기타"]);
+  assert.match(body, /content="장비 5개 · 텐트 1\.1kg · 매트 0\.8kg · 조리 0\.7kg"/);
+});
+
+test("핵심 장비 구성의 수량은 그 묶음에 한 종류만 있을 때 적는다", () => {
+  const pads = [{name: "A", category: "mat", weight: 400, quantity: 2}, {name: "B", category: "mat", weight: 100}];
+
+  assert.deepEqual(readBreakdown(renderBreakdownBody(pads)), ["핵심 장비 900g 100%매트 900g"]);
+  assert.deepEqual(readBreakdown(renderBreakdownBody(pads.slice(0, 1))),
+      ["핵심 장비 800g 100%매트 ×2 800g"]);
+});
+
+test("구분 라벨은 글자가 커져도 라벨 안에서 줄을 바꾸지 않는다", async () => {
+  const readSharedBag =
+    createQuantityReader({gearQuantities: QUANTITIES, gearRoles: QUANTITY_ROLES});
+
+  for (const [language, label] of [["ko", "착용 1개"], ["en", "1 worn"], ["ja", "着用1個"]]) {
+    const {body} = await request({language, readSharedBag});
+
+    assert.ok(body.includes(`<span class="bs-role">${label}</span></p>`), label);
+    assert.match(body, /\.bs-role \{ white-space: nowrap; \}/);
+  }
+});
+
+test("무게가 0인 장비는 2개 이상이면 수량만, 1개면 0g", () => {
+  const getMetas = (quantity) =>
+    readMetas(renderBreakdownBody([{name: "컵", category: "cooking", weight: 0, quantity}]));
+
+  assert.deepEqual(getMetas(3), ["×3"]);
+  assert.deepEqual(getMetas(1), ["0g"]);
+});
+
+test("핵심 장비 구성: 무게를 모르거나 0인 묶음은 2개 이상이면 수량만, 1개면 0g", () => {
+  const tent = {name: "텐트", category: "tent", weight: 500};
+
+  for (const weight of [undefined, 0]) {
+    const getCore = (quantity, isOunce) => readBreakdown(renderBreakdownBody(
+        [tent, {name: "매트", category: "mat", weight, quantity}]), isOunce)[0];
+
+    assert.equal(getCore(2), "핵심 장비 500g 100%텐트 500g · 매트 ×2");
+    assert.equal(getCore(2, true), "핵심 장비 1 lb 2 oz 100%텐트 1 lb 2 oz · 매트 ×2");
+    assert.equal(getCore(1), "핵심 장비 500g 100%텐트 500g · 매트 0g");
+  }
+});
+
+test("수량이 없거나 이상하면 지금과 같은 화면이다", async () => {
+  const fields = {weight: 1980, gearRoles: QUANTITY_ROLES};
+  const {body} = await request({readSharedBag: createQuantityReader(fields)});
+
+  assert.doesNotMatch(getBody(body).replace(/<script>[\s\S]*?<\/script>/g, ""), /×|착용 1개/);
+  assert.deepEqual(readMetas(body), ["1140g", "410g", "370g · 소모품", "60g · Black · 착용"]);
+
+  const values = [null, 3, "sockId", [], {}, {goneId: 5}, {sockId: 1}, {sockId: 0, gasId: -2,
+    padId: 1.5, tentId: 100, strapId: "3"}, Object.create({sockId: 3})];
+
+  for (const gearQuantities of values) {
+    const other = await request({readSharedBag: createQuantityReader({...fields, gearQuantities})});
+
+    assert.equal(other.body, body, JSON.stringify(gearQuantities));
+  }
 });
 
 // --- 지표 ---
@@ -734,7 +875,7 @@ test("무게·브랜드·날짜가 없으면 그 조각을 그리지 않는다",
   }})).body);
 
   assert.match(body, /<li><p class="bs-name">수건<\/p><p class="bs-meta">Blue<\/p><\/li>/);
-  assert.match(body, /<li><p class="bs-name">이름 없는 장비<\/p><p class="bs-meta">소모품<\/p><\/li>/);
+  assert.match(body, /<li><p class="bs-name">이름 없는 장비<\/p><p class="bs-meta"><span class="bs-role">소모품<\/span><\/p><\/li>/);
   assert.doesNotMatch(body, /class="bs-(date|bar)"|NaN|undefined|null</);
   assert.match(body, />0kg</);
 });

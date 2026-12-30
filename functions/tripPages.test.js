@@ -201,6 +201,34 @@ test("여행 본문: 이스케이프·카탈로그 링크·커스텀은 링크 �
   assert.doesNotMatch(html, /<내 컵>/);
 });
 
+test("여행 본문: 수량이 있으면 합계 · 한 개 무게 × 수량, 카테고리 무게도 곱한다", () => {
+  const html = renderTripBody("b1", makeTrip({gears: [
+    makeGear({quantity: 2}),
+    makeGear({id: "g2", weight: 60, category: "socks", quantity: 3}),
+    makeGear({id: "g3", weight: 0, quantity: 3}),
+  ]}));
+
+  assert.match(html, /tp-row-meta">2,500g · 1,250g × 2 · 빅아그네스 · /);
+  assert.match(html, /tp-row-meta">180g · 60g × 3 · 빅아그네스 · /);
+  assert.match(html, /tp-row-meta">×3 · 빅아그네스 · /);
+  assert.match(html, /텐트 <span class="tp-sub">2개<\/span><\/span><span>2\.5kg</);
+
+  const decimals = renderTripBody("b1", makeTrip({gears: [
+    makeGear({weight: 33.4, quantity: 3}), makeGear({weight: 1250.5, quantity: 2}),
+    makeGear({weight: 33.4}),
+  ]}));
+
+  assert.match(decimals, /tp-row-meta">100\.2g · 33\.4g × 3 · /);
+  assert.match(decimals, /tp-row-meta">2,501g · 1,250\.5g × 2 · /);
+  assert.match(decimals, /tp-row-meta">33g · 빅아그네스 · /);
+
+  const plain = renderTripBody("b1", makeTrip());
+
+  [1, 0, 1.5, 100, "3", null].forEach((quantity) => assert.equal(
+      renderTripBody("b1", makeTrip({gears: makeTrip().gears.map((gear) => ({...gear, quantity}))})),
+      plain, String(quantity)));
+});
+
 test("날씨 라벨: WMO 코드 → 한글, 모르는 코드는 정보 없음", () => {
   assert.equal(getWeatherLabel(0), "맑음");
   assert.equal(getWeatherLabel(3), "흐림");

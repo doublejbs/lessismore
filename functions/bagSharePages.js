@@ -25,6 +25,15 @@ import {
 import {GEAR_TEXT, getGroupLabel} from "./gearPageText.js";
 import {prepareTemplate} from "./gearPages.js";
 import {getDisplayBrand, getDisplayName} from "./gearProductName.js";
+import {
+  formatQuantity,
+  formatUnitQuantity,
+  hasMultiple,
+  multiplyWeight,
+  readGearQuantity,
+  readQuantity,
+  toQuantityField,
+} from "./gearQuantity.js";
 import {getCategoryGroup, isValidTripId} from "./tripPages.js";
 import {
   BAG_SHARE_TEXT,
@@ -63,7 +72,7 @@ const NUMBER_FONT_URL =
   "https://cdn.jsdelivr.net/npm/@fontsource/archivo-narrow/latin-700.css";
 
 const BAG_FIELDS = ["shared", "userId", "name", "weight", "startDate", "endDate", "gears",
-  "gearRoles"];
+  "gearRoles", "gearQuantities"];
 const GEAR_FIELDS = ["name", "nameKorean", "nameJapanese", "company", "companyKorean",
   "weight", "category", "color", "colorKorean"];
 const CATALOG_FIELDS = ["name", "nameKorean", "nameJapanese", "color", "colorKorean"];
@@ -144,6 +153,7 @@ const BAG_SHARE_STYLE = `<style id="bag-share-style">
       #${STATIC_ROOT_ID} .bs-total { margin-top: 2px; font-size: 30px; line-height: 34px; }
       #${STATIC_ROOT_ID} .bs-roles { margin-top: 8px; }
       .bs-roles > span { display: inline-block; }
+      .bs-role { white-space: nowrap; }
       .bs-units { display: flex; margin-bottom: -4px; }
       #${STATIC_ROOT_ID} .bs-units button { display: flex; align-items: center; min-width: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; color: #1A1A1A; font: inherit; cursor: pointer; }
       .bs-units span { display: flex; align-items: center; min-height: 36px; padding: 6px 12px; background: #F2F2F2; font-weight: 600; white-space: nowrap; }
@@ -393,12 +403,17 @@ const getGearRole = (role, groupKey) => {
 
 const toGearRow = (gear, language) => {
   const groupKey = getCategoryGroup(readString(gear.category)).key;
+  const unitWeight = readOptionalWeight(gear.weight);
+  const quantity = readQuantity(gear.quantity);
 
   return {
     name: getDisplayName(gear, language) || BAG_SHARE_TEXT[language].unnamedGear,
     brand: getDisplayBrand(gear, language),
     color: getDisplayColor(gear, language),
-    weight: readOptionalWeight(gear.weight),
+    // weight 는 수량을 곱한 무게다(BS-10). 모르면 둘 다 null.
+    weight: unitWeight === null ? null : multiplyWeight(unitWeight, quantity),
+    unitWeight,
+    quantity,
     groupKey,
     role: getGearRole(gear.role, groupKey),
   };
@@ -422,6 +437,9 @@ export const buildGearGroups = (gears, language) => {
       .map((group) => ({...group, weight: sumWeight(group.rows)}));
 };
 
+// 핵심 장비 구성에 적을 수량. 여러 종류가 섞인 묶음은 어느 장비의 수량인지 알 수 없어 적지 않는다.
+const getPartQuantity = (rows) => (rows.length === 1 ? rows[0].quantity : 1);
+
 // 구성 막대와 표: 배낭·텐트·침낭·매트는 `핵심 장비` 하나로 묶고 구성(parts)을 남긴다. 무거운 순. 무게를 하나도 모르면 빈 목록.
 export const buildBreakdown = (groups, language) => {
   const total = groups.reduce((sum, group) => sum + group.weight, 0);
@@ -438,7 +456,8 @@ export const buildBreakdown = (groups, language) => {
       key: BASE_KEY,
       label: BAG_SHARE_TEXT[language].base,
       weight: baseGroups.reduce((sum, group) => sum + group.weight, 0),
-      parts: baseGroups.map(({key, label, weight}) => ({key, label, weight})),
+      parts: baseGroups.map(({key, label, weight, rows}) =>
+        ({key, label, weight, quantity: getPartQuantity(rows)})),
     });
   }
 
@@ -457,10 +476,12 @@ export const buildBreakdown = (groups, language) => {
 // 총 무게에서 착용·소모품을 뺀 기본 무게. 저장된 총 무게가 더 작으면 0.
 // 소수 무게를 빼고 남는 오차가 `<1 oz` 로 보이지 않게 0.01g 에서 반올림한다.
 const buildRoleWeights = (groups, totalWeight) => {
-  const sumRole = (role) => groups.reduce((sum, group) =>
-    sum + sumWeight(group.rows.filter((row) => row.role === role)), 0);
-  const wornWeight = sumRole(GearRole.WORN);
-  const consumableWeight = sumRole(GearRole.CONSUMABLE);
+  const filterRole = (role) => groups.reduce((rows, group) =>
+    rows.concat(group.rows.filter((row) => row.role === role)), []);
+  // 착용은 한 개만 착용이고 나머지는 배낭에 넣은 것이다. 소모품은 수량 전부다(BS-10).
+  const wornWeight = filterRole(GearRole.WORN)
+      .reduce((total, row) => total + (row.unitWeight || 0), 0);
+  const consumableWeight = sumWeight(filterRole(GearRole.CONSUMABLE));
   const restWeight = Math.round((totalWeight - wornWeight - consumableWeight) * 100) / 100;
 
   return {baseWeight: Math.max(0, restWeight), wornWeight, consumableWeight};
@@ -590,14 +611,23 @@ const renderRoleWeights = (view, language) => {
 const renderCategoryWeight = (grams) =>
   renderWeight(formatCategoryWeight(grams), formatPoundOunces(grams));
 
+// `820g`, `×2 820g`. 2개 이상인데 무게를 모르거나 0 이면 `×2` 만.
+const renderPartWeight = ({weight, quantity}) => {
+  if (!hasMultiple(quantity)) {
+    return renderCategoryWeight(weight);
+  }
+
+  return formatQuantity(quantity) + (weight > 0 ? ` ${renderCategoryWeight(weight)}` : "");
+};
+
 // 핵심 장비의 구성. 구분점은 앞 조각의 오른쪽 여백에 두어 줄이 점으로 시작하거나 점만 남지 않는다.
 const renderBreakdownParts = (parts) => {
   if (parts.length === 0) {
     return "";
   }
 
-  const piecesHtml = parts.map(({label, weight}, index) =>
-    `<span>${escapeHtml(label)} ${renderCategoryWeight(weight)}` +
+  const piecesHtml = parts.map((part, index) =>
+    `<span>${escapeHtml(part.label)} ${renderPartWeight(part)}` +
     `${index < parts.length - 1 ? ` <span class="bs-separator">·</span>` : ""}</span>`).join(" ");
 
   return `<p class="bs-parts">${piecesHtml}</p>`;
@@ -628,20 +658,46 @@ const renderBreakdown = (breakdown, language) => {
     `${breakdown.map(renderBreakdownRow).join("")}</ul>`;
 };
 
-const getRoleLabel = (role, language) => {
+const getRoleLabel = ({role, quantity}, language) => {
+  const text = BAG_SHARE_TEXT[language];
   const labels = {
-    [GearRole.WORN]: BAG_SHARE_TEXT[language].worn,
-    [GearRole.CONSUMABLE]: BAG_SHARE_TEXT[language].consumable,
+    [GearRole.WORN]: hasMultiple(quantity) ? text.wornOne : text.worn,
+    [GearRole.CONSUMABLE]: text.consumable,
   };
 
   return labels[role] || "";
 };
 
+// 큰 글자에서 `착용 1개` 가 중간에 끊기지 않게 라벨을 묶는다.
+const renderRoleLabel = (row, language) => {
+  const label = getRoleLabel(row, language);
+
+  return label ? `<span class="bs-role">${escapeHtml(label)}</span>` : "";
+};
+
+// 장비 행의 무게 조각: `180g`, `60g × 3`. 2개 이상인데 무게를 모르거나 0 이면 `×3` 만.
+const renderRowWeights = ({weight, unitWeight, quantity}) => {
+  if (!hasMultiple(quantity)) {
+    return weight === null ? [] : [renderWeight(formatGrams(weight), formatOunces(weight))];
+  }
+
+  if (!unitWeight) {
+    return [`<span class="bs-num">${formatQuantity(quantity)}</span>`];
+  }
+
+  return [
+    renderWeight(formatGrams(weight), formatOunces(weight)),
+    renderWeight(
+        formatUnitQuantity(formatGrams(unitWeight), quantity),
+        formatUnitQuantity(formatOunces(unitWeight), quantity)),
+  ];
+};
+
 const renderGearRow = (row, language) => {
   const pieces = [
-    row.weight === null ? "" : renderWeight(formatGrams(row.weight), formatOunces(row.weight)),
+    ...renderRowWeights(row),
     escapeHtml(row.color),
-    escapeHtml(getRoleLabel(row.role, language)),
+    renderRoleLabel(row, language),
   ].filter((piece) => piece.length > 0);
 
   return `<li>${row.brand ? `<p class="bs-label">${escapeHtml(row.brand)}</p>` : ""}` +
@@ -892,10 +948,15 @@ const readStoredRole = (gearRoles, gearId) => {
   return isReadable && isGearRole(gearRoles[gearId]) ? gearRoles[gearId] : null;
 };
 
-const attachRole = ({id, data}, gearRoles) => {
+// 장비 문서에 이 여행에서 정한 구분과 수량을 붙인다.
+const attachTripFields = ({id, data}, {gearRoles, gearQuantities}) => {
   const role = readStoredRole(gearRoles, id);
 
-  return role === null ? data : {...data, role};
+  return {
+    ...data,
+    ...(role === null ? {} : {role}),
+    ...toQuantityField(readGearQuantity(gearQuantities, id)),
+  };
 };
 
 // 공유한 배낭과 장비의 표시 필드만. 없거나 공유하지 않았으면 null, 읽기 실패는 던진다.
@@ -916,11 +977,11 @@ export const createSharedBagReader = ({
     // 보충은 위 제한 시간 밖에서 따로 잰다. 늦어도 배낭 읽기 실패(503)가 되지 않는다.
     const documents = await fillCatalogNames(
         firestore, result.documents, language, catalogTimeoutMs);
-    const {name, weight, startDate, endDate, gearRoles} = result.bag;
+    const {name, weight, startDate, endDate} = result.bag;
 
     return {
       name, weight, startDate, endDate,
-      gears: documents.map((document) => attachRole(document, gearRoles)),
+      gears: documents.map((document) => attachTripFields(document, result.bag)),
     };
   };
 
