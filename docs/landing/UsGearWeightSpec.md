@@ -1,6 +1,6 @@
 # 영어 장비 무게 안내 페이지 (미국)
 
-> 상태: `[제안]` (2026-12-30 구성안 승인, 배포 전). 공용 초안 `GearWeightGuideSpec.md`의 영어 부분을 대체한다. 형식과 규칙은 `JapanGearWeightSpec.md`를 따른다.
+> 상태: `[구현됨]` (2026-12-30 승인·배포). 공용 초안 `GearWeightGuideSpec.md`의 영어 부분을 대체한다. 형식과 규칙은 `JapanGearWeightSpec.md`를 따른다.
 
 ## 목적
 
