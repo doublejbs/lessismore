@@ -422,17 +422,20 @@ test("바닥글: 같은 언어의 LighterPack 소개 페이지로 연결한다",
   });
 });
 
-test("바닥글: 무게 안내 페이지 링크는 일본어에만 있다", () => {
-  [["ko", false], ["en", false], ["ja", true]].forEach(([language, isLinked]) => {
+test("바닥글: 무게 안내 페이지 링크는 영어·일본어에만 있다", () => {
+  const links = {
+    ko: null,
+    en: ["/en/gear-weight/", "Backpacking gear weights"],
+    ja: ["/ja/gear-weight/", "テント泊装備の重量一覧"],
+  };
+
+  Object.entries(links).forEach(([language, expected]) => {
     const {html} = buildProduct([makeGear()], {language});
     const footer = html.slice(html.indexOf("<footer"));
+    const found = [...footer.matchAll(/<a [^>]*href="([^"]*gear-weight[^"]*)"[^>]*>([^<]*)<\/a>/g)]
+        .map((match) => [match[1], match[2]]);
 
-    assert.equal(
-        /<a [^>]*href="\/ja\/gear-weight\/"[^>]*>テント泊装備の重量一覧<\/a>/.test(footer),
-        isLinked,
-        language,
-    );
-    assert.equal(footer.includes("gear-weight"), isLinked, language);
+    assert.deepEqual(found, expected ? [expected] : [], language);
     assert.ok(!footer.includes("undefined"), language);
   });
 });

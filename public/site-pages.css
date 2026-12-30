@@ -208,7 +208,7 @@ footer {
   }
 }
 
-/* 장비 무게 안내(/ja/gear-weight/)의 표와 앱 화면. */
+/* 장비 무게 안내(/en/gear-weight/, /ja/gear-weight/)의 표와 앱 화면. */
 .table-title {
   margin-top: 24px;
 }
@@ -252,7 +252,7 @@ footer {
   font-size: 12px;
 }
 
-.weights .nowrap {
+.nowrap {
   white-space: nowrap;
 }
 
@@ -270,6 +270,11 @@ footer {
 .weights td.weight,
 .weights td .weight {
   font-weight: 600;
+}
+
+/* 영어 페이지: 파운드·온스 아래의 그램. */
+.weights .weight small {
+  font-weight: 400;
 }
 
 .weights-example tfoot th,

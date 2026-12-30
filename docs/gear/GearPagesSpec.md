@@ -241,6 +241,7 @@
 ### GP-14 AI 답변용 목록 보강
 
 - `/llms.txt`에 일본 브랜드 페이지 목록(일본어 페이지, 실제로 200인 것만)과 `/ja/gear-weight/`의 핵심 수치를 더한다. 수치는 그 페이지에 있는 값만 쓴다.
+  영어 무게 안내 `/en/gear-weight/`([UsGearWeightSpec.md](../landing/UsGearWeightSpec.md))의 핵심 수치도 같은 규칙으로 더한다.
 - 홈 세 페이지의 `Organization`에 공식 인스타그램(`https://www.instagram.com/useless.hiker/`)을 `sameAs`로 더한다.
 - `/ja/`·`/ja/gear-weight/`에서 일본 브랜드 페이지로 링크한다(실제로 200인 것만).
   내일 요약(GP-8, 매일 04:30) 뒤에 생기는 브랜드(isuka·nanga·arai-tent·finetrack·primus·mammut)는 200을 확인한 뒤 넣는다.
