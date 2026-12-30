@@ -36,6 +36,26 @@
 - [LighterPackの代替アプリ（日本語）](https://lessismore-7e070.web.app/ja/lighterpack-alternative/): ギア管理とリストの取り込み
 - [テント泊装備の重量一覧（日本語）](https://lessismore-7e070.web.app/ja/gear-weight/): テント・寝袋・ザック・マットのメーカー公表重量
 
+## Japanese brands
+
+Gear weights by brand, in Japanese.
+
+- [山と道（Yamatomichi）](https://lessismore-7e070.web.app/ja/gear/brand/yamatomichi)
+- [モンベル（Montbell）](https://lessismore-7e070.web.app/ja/gear/brand/montbell)
+- [スノーピーク（Snow Peak）](https://lessismore-7e070.web.app/ja/gear/brand/snowpeak)
+- [エバニュー（Evernew）](https://lessismore-7e070.web.app/ja/gear/brand/evernew)
+- [パーゴワークス（PAAGO WORKS）](https://lessismore-7e070.web.app/ja/gear/brand/paago-works)
+- [ソト（Soto）](https://lessismore-7e070.web.app/ja/gear/brand/soto)
+- [ユニフレーム（UNIFLAME）](https://lessismore-7e070.web.app/ja/gear/brand/uniflame)
+
+## Tent camping gear weights
+
+From the [Japanese gear weight page](https://lessismore-7e070.web.app/ja/gear-weight/). Product weights are the manufacturers' published values, checked on December 30, 2026; ISUKA sleeping bag weights are from its distributor's online store.
+
+- Tent, sleeping bag, backpack and mat combined: 2,682g in a weight-focused example and 3,766g in another example. Clothing, cookware, food and water are not included.
+- One-person tents listed on the page: 1,040g to 1,360g for the tent body, fly and poles, without pegs and guylines.
+- Median weight in the useless catalog: about 1.8kg for 75 two-person tents, about 1.1kg for 670 sleeping bags, and about 680g for 333 mats. These are medians of registered products, not market averages.
+
 ## Download
 
 - [App Store](https://apps.apple.com/app/id6751174681)

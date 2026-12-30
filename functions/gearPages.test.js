@@ -10,6 +10,7 @@ import {
 import {createSnapshotBuilder} from "./gearCatalogSnapshot.js";
 import {
   GearLanguage,
+  JAPANESE_BRAND_LABELS,
   getBrandKey,
   getGearBrandPath,
   getGearPath,
@@ -126,6 +127,24 @@ const buildProduct = (gears, options = {}) => buildProductResponse({
   },
   catalog: options.catalog === undefined ? buildCatalog(toDocs(gears)) : options.catalog,
 });
+
+const readJsonLdBlocks = (html) =>
+  [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)]
+      .map((match) => JSON.parse(match[1]));
+
+const readLead = (html) => /<p class="gp-lead">([^<]*)<\/p>/.exec(html)[1];
+const readDescription = (html) => /<meta name="description" content="([^"]*)"/.exec(html)[1];
+const readTitle = (html) => /<title>([^<]*)<\/title>/.exec(html)[1];
+const readHeading = (html) => /<h1 class="gp-title">([^<]*)<\/h1>/.exec(html)[1];
+
+const buildBrand = (gears, {language = KOREAN, company = "nemo"} = {}) => buildBrandResponse({
+  template: TEMPLATE, language, company, catalog: buildCatalog(toDocs(gears)),
+}).html;
+
+// 무게마다 제품 하나. 이름이 달라 중복으로 묶이지 않는다.
+const makeProducts = (prefix, weights, overrides = {}) => weights.map((weight, index) =>
+  makeGear({groupId: `${prefix}${index}`, name: `${prefix} ${index}`, nameKorean: `${prefix} ${index}`,
+    nameJapanese: `ギア ${prefix}${index}`, weight, ...overrides}));
 
 // --- 경로 ---
 
@@ -424,7 +443,7 @@ test("제품 페이지: 제목·첫 문장·언어가 맞는다", () => {
   const japanese = buildProduct([makeGear()], {language: JAPANESE}).html;
 
   assert.match(japanese, /<html lang="ja">/);
-  assert.match(japanese, /<title>NEMO ホーネット オズモ 2P の重量・スペック \| useless<\/title>/);
+  assert.match(japanese, /<title>ニーモ（NEMO）ホーネット オズモ 2P の重量・スペック \| useless<\/title>/);
 });
 
 test("제품 페이지: 영문 브랜드는 제목과 브랜드 행에만 병기한다", () => {
@@ -512,11 +531,12 @@ test("이스케이프: 본문·메타·JSON-LD 가 깨지지 않는다", () => {
 
 test("구조화 데이터: 별점이 있을 때만 Product, 없으면 ItemPage — 별점은 집계가 있을 때만, 가격 없음", () => {
   const readJsonLd = (html) => {
-    const scripts = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+    const blocks = readJsonLdBlocks(html);
 
-    assert.equal(scripts.length, 1);
+    assert.equal(blocks.length, 2);
+    assert.equal(blocks[1]["@type"], "BreadcrumbList");
 
-    return JSON.parse(scripts[0][1]);
+    return blocks[0];
   };
   const gears = [makeGear(), makeGear({weight: 1300})];
   const plain = readJsonLd(buildProduct(gears).html);
@@ -706,7 +726,7 @@ test("브랜드 페이지: 카테고리별 목록, 없는 브랜드 404, 요약 
   const html = buildBrandResponse({...base, catalog: many}).html;
 
   assert.equal((html.match(/<li>/g) || []).length, 500);
-  assert.match(html, /510개입니다\. 이 페이지에는 500개만 보여요/);
+  assert.match(html, /510개입니다\. 카테고리별로는 텐트 510개입니다\. 이 페이지에는 500개만 보여요/);
 });
 
 test("브랜드: 대소문자·공백만 다른 표기를 한 페이지로 모은다", () => {
@@ -780,6 +800,212 @@ test("시험용 문서(브랜드·이름이 test)는 페이지·목록·사이�
   assert.deepEqual(buildCatalog(toDocs(gears)).products, []);
   assert.deepEqual(buildCatalog(toDocs(gears)).brands, []);
   assert.equal(buildProduct([makeGear({name: "Test Pilot Pack"})]).status, 200);
+});
+
+test("일본어 브랜드 표기: 표에 있는 브랜드만 전각 괄호로 병기한다(GP-12)", () => {
+  const label = (company, language = JAPANESE) =>
+    getBrandLabel({company, companyKorean: "가나"}, language);
+
+  assert.equal(label("montbell"), "モンベル（Montbell）");
+  assert.equal(label("Snow Peak"), "スノーピーク（Snow Peak）");
+  assert.equal(label("yamatomichi"), "山と道（Yamatomichi）");
+  assert.equal(label("hmg"), "ハイパーライトマウンテンギア（Hyperlite Mountain Gear）");
+  assert.equal(label("SEALSON"), "SEALSON");
+  assert.equal(label("montbell", KOREAN), "가나(Montbell)");
+  assert.equal(label("montbell", ENGLISH), "Montbell");
+  assert.equal(JAPANESE_BRAND_LABELS.size, 43);
+  // 표의 키는 모두 정규 키다 — 아니면 찾지 못한다.
+  [...JAPANESE_BRAND_LABELS.keys()].forEach((key) => assert.equal(getBrandKey(key), key));
+  // 공유 배낭 화면도 쓰는 표기는 그대로다.
+  assert.equal(getDisplayBrand({company: "montbell"}, JAPANESE), "Montbell");
+});
+
+test("일본어 제품 페이지: 제목·브랜드 행은 병기, H1·첫 문단·구조화 데이터는 일본어만(GP-12)", () => {
+  const read = (overrides) => {
+    const {html} = buildProduct([makeGear({company: "snowpeak", ...overrides})], {language: JAPANESE});
+
+    return {html, title: readTitle(html).replace(" の重量・スペック | useless", ""),
+      heading: readHeading(html)};
+  };
+  const {html, title, heading} = read({nameJapanese: "アメニティドーム"});
+
+  assert.equal(title, "スノーピーク（Snow Peak）アメニティドーム");
+  assert.ok(html.includes(`<meta property="og:title" content="${title} `));
+  assert.ok(html.includes(`<a href="/ja/gear/brand/snowpeak">スノーピーク（Snow Peak）</a></td>`));
+  assert.equal(heading, "スノーピーク アメニティドーム");
+  assert.equal(readLead(html), "スノーピーク アメニティドームの重量は1,180gです。");
+  assert.equal(html.slice(html.indexOf("<body")).split("Snow Peak").length - 1, 1);
+  assert.doesNotMatch(JSON.stringify(readJsonLdBlocks(html)), /Snow Peak/);
+
+  // 이름이 브랜드로 시작하면 두 번 쓰지 않는다. 앞의 영문은 일본어 표기로 바꾼다.
+  [
+    ["Snow Peak Tool Box", "スノーピーク Tool Box", "スノーピーク（Snow Peak）Tool Box"],
+    ["SnowPeak Tool Box", "スノーピーク Tool Box", "スノーピーク（Snow Peak）Tool Box"],
+    ["スノーピーク トートバック", "スノーピーク トートバック", "スノーピーク（Snow Peak）トートバック"],
+    ["スノーピークコット", "スノーピークコット", "スノーピーク（Snow Peak）コット"],
+    ["Snow Peaks Tool", "スノーピーク Snow Peaks Tool", "スノーピーク（Snow Peak）Snow Peaks Tool"],
+    ["コット Snow Peak 限定", "スノーピーク コット Snow Peak 限定", "スノーピーク コット Snow Peak 限定"],
+  ].forEach(([nameJapanese, expectedHeading, expectedTitle]) => {
+    const page = read({nameJapanese});
+
+    assert.equal(page.heading, expectedHeading);
+    assert.equal(page.title, expectedTitle);
+  });
+});
+
+test("일본어 브랜드 페이지·목록: 병기 자리와 정렬(GP-12)", () => {
+  const gears = [
+    makeGear({groupId: "a", company: "montbell", nameJapanese: "ステラリッジ"}),
+    makeGear({groupId: "b", company: "montbell", nameJapanese: "", name: "Montbell Pad"}),
+    makeGear({groupId: "c", company: "arcteryx"}),
+    makeGear({groupId: "d", company: "zzz"}),
+  ];
+  const html = buildBrand(gears, {language: JAPANESE, company: "montbell"});
+
+  assert.equal(readTitle(html), "モンベル（Montbell）のギア重量一覧 | useless");
+  assert.equal(readHeading(html), "モンベル（Montbell）のギア重量一覧");
+  assert.equal(readLead(html),
+      "uselessのカタログにはモンベル（Montbell）の製品が2件あります。 カテゴリー別では、テント2件です。");
+  assert.equal(readDescription(html), readLead(html));
+  assert.match(html, /<span class="gp-name">ステラリッジ<\/span><span class="gp-row-meta">1,180g · モンベル · テント/);
+  assert.match(html, /<span class="gp-name">モンベル Pad<\/span>/);
+  assert.doesNotMatch(JSON.stringify(readJsonLdBlocks(html)), /Montbell/);
+
+  const index = buildIndexResponse({
+    template: TEMPLATE, language: JAPANESE, catalog: buildCatalog(toDocs(gears)),
+  }).html;
+
+  assert.deepEqual([...index.matchAll(/<span class="gp-name">([^<]*)</g)].map((match) => match[1]),
+      ["Zzz", "アークテリクス（Arc&#39;teryx）", "モンベル（Montbell）"]);
+});
+
+test("브랜드 첫 문단: 텐트·침낭·배낭·매트 차례로 카테고리별 제품 수를 적는다(GP-13)", () => {
+  const tents = makeProducts("Tent", [1000, 1100, 1490]);
+  const gears = [
+    ...makeProducts("Towel", [100, 200], {category: "towel"}),
+    ...makeProducts("Mat", [300], {category: "mat"}),
+    // 같은 그룹이지만 텐트·배낭·매트가 아닌 것은 세지 않는다.
+    ...makeProducts("Tarp", [250], {category: "tarp"}),
+    ...makeProducts("Pouch", [30, 40], {category: "pouch"}),
+    ...makeProducts("Pillow", [60], {category: "pillow"}),
+    ...makeProducts("Pack", [500, 600], {category: "backpack"}),
+    ...makeProducts("Bag", [700, 800], {category: "sleeping_bag"}),
+    ...tents,
+    // 무게를 모르는 제품도 제품이다.
+    makeGear({groupId: "none", name: "No Weight", weight: 0}),
+  ];
+  const lead = (list, language) => {
+    const html = buildBrand(list, {language});
+    const text = readLead(html);
+
+    assert.equal(readDescription(html), text);
+    // 무게 통계는 쓰지 않는다.
+    assert.doesNotMatch(html, /중앙값|평균|median|average|中央値|平均|<table/i);
+
+    return text;
+  };
+
+  assert.equal(lead(gears, JAPANESE),
+      "uselessのカタログにはニーモ（NEMO）の製品が15件あります。 " +
+      "カテゴリー別では、テント4件、寝袋2件、バックパック2件、マット1件です。");
+  assert.equal(lead(gears, KOREAN),
+      "useless 카탈로그에 있는 니모(NEMO) 제품은 15개입니다. " +
+      "카테고리별로는 텐트 4개, 침낭 2개, 배낭 2개, 매트 1개입니다.");
+  assert.equal(lead(gears, ENGLISH),
+      "The useless app&#39;s catalog lists 15 NEMO products. " +
+      "Tents: 4, sleeping bags: 2, backpacks: 2, sleeping pads: 1.");
+  // 없는 그룹은 빼고, 넷 다 없으면 문장을 붙이지 않는다.
+  assert.match(lead(tents, KOREAN), /카테고리별로는 텐트 3개입니다\.$/);
+  assert.equal(lead(makeProducts("Cup", [100, 200], {category: "cup"}), KOREAN),
+      "useless 카탈로그에 있는 니모(NEMO) 제품은 2개입니다.");
+});
+
+test("브랜드 나열: 카테고리 순서로 모은 뒤 500개를 자르고, 수는 전체에서 센다(GP-13)", () => {
+  const html = buildBrand([
+    ...makeProducts("A", Array.from({length: 510}, () => 300), {category: "mat"}),
+    ...makeProducts("Z", [1000, 1100, 1200, 1300, 1400]),
+  ]);
+  const names = [...html.matchAll(/<span class="gp-name">([^<]*)</g)].map((match) => match[1]);
+
+  assert.equal(names.length, 500);
+  assert.deepEqual(names.slice(0, 6), ["Z 0", "Z 1", "Z 2", "Z 3", "Z 4", "A 0"]);
+  assert.match(html,
+      /515개입니다\. 카테고리별로는 텐트 5개, 매트 510개입니다\. 이 페이지에는 500개만 보여요</);
+  // 메타 설명에는 화면 안내를 넣지 않는다.
+  assert.match(readDescription(html), /매트 510개입니다\.$/);
+});
+
+test("구조화 데이터: 브랜드 페이지의 ItemList 는 색인 대상만 50개까지(GP-13)", () => {
+  const gears = [
+    makeGear({groupId: "ko-only", name: "호넷", nameKorean: "가 호넷", nameJapanese: ""}),
+    makeGear({groupId: "none", name: "No Weight", weight: 0}),
+    ...makeProducts("T", Array.from({length: 55}, (_value, index) => 1000 + index)),
+  ];
+  const catalog = buildCatalog(toDocs(gears));
+  const indexable = new Set(listGearSitemapPaths(catalog).map((path) => `${WEB}${path}`));
+
+  [[KOREAN, ""], [ENGLISH, "/en"], [JAPANESE, "/ja"]].forEach(([language, prefix]) => {
+    const [page, crumbs, ...rest] = readJsonLdBlocks(buildBrandResponse(
+        {template: TEMPLATE, language, company: "nemo", catalog}).html);
+    const items = page.mainEntity.itemListElement;
+    const url = `${WEB}${prefix}/gear/brand/nemo`;
+
+    assert.deepEqual(rest, []);
+    assert.equal(page["@type"], "CollectionPage");
+    assert.equal(page.url, url);
+    assert.ok(page.name.length > 0 && page.description.length > 0);
+    assert.equal(page.mainEntity["@type"], "ItemList");
+    assert.equal(items.length, 50);
+    assert.deepEqual(items.map(({position}) => position),
+        Array.from({length: 50}, (_value, index) => index + 1));
+    items.forEach((item) => assert.ok(indexable.has(item.url), item.url));
+    assert.equal(items.some((item) => item.url.endsWith("/ko-only")), language === KOREAN);
+    assert.equal(crumbs["@type"], "BreadcrumbList");
+    assert.deepEqual(crumbs.itemListElement.map(({position, name, item}) => [position, name, item]), [
+      [1, GEAR_TEXT[language].allBrands, `${WEB}${prefix}/gear`],
+      [2, {ko: "니모", en: "NEMO", ja: "ニーモ"}[language], url],
+    ]);
+  });
+
+  // 색인 대상이 없으면 빈 목록을 내지 않는다.
+  const [page] = readJsonLdBlocks(buildBrand([makeGear({nameJapanese: ""})], {language: JAPANESE}));
+
+  assert.equal(page.mainEntity, undefined);
+});
+
+test("구조화 데이터: 제품의 이동 경로와 브랜드 목록(GP-13)", () => {
+  const readCrumbs = (overrides, language) =>
+    readJsonLdBlocks(buildProduct([makeGear(overrides)], {language}).html)[1].itemListElement
+        .map(({position, name, item}) => [position, name, item]);
+
+  assert.deepEqual(readCrumbs({}, JAPANESE), [
+    [1, "すべてのブランド", `${WEB}/ja/gear`],
+    [2, "ニーモ", `${WEB}/ja/gear/brand/nemo`],
+    [3, "ニーモ ホーネット オズモ 2P", `${WEB}/ja/gear/nemo_hornet`],
+  ]);
+  assert.deepEqual(readCrumbs({company: "", companyKorean: ""}), [
+    [1, "모든 브랜드", `${WEB}/gear`],
+    [2, "호넷 오스모 2P", `${WEB}/gear/nemo_hornet`],
+  ]);
+
+  const catalog = buildCatalog(toDocs([
+    makeGear(), makeGear({groupId: "m", company: "msr", nameJapanese: ""}),
+    makeGear({groupId: "z", company: "zzz", weight: 0}),
+  ]));
+  const readList = (language) => {
+    const [page, ...rest] = readJsonLdBlocks(
+        buildIndexResponse({template: TEMPLATE, language, catalog}).html);
+
+    assert.deepEqual(rest, []);
+    assert.equal(page["@type"], "CollectionPage");
+
+    return page.mainEntity.itemListElement.map(({name, url}) => [name, url]);
+  };
+
+  assert.deepEqual(readList(ENGLISH), [
+    ["MSR", `${WEB}/en/gear/brand/msr`], ["NEMO", `${WEB}/en/gear/brand/nemo`],
+  ]);
+  assert.deepEqual(readList(JAPANESE), [["ニーモ", `${WEB}/ja/gear/brand/nemo`]]);
 });
 
 test("브랜드 페이지·목록: 한국어 이름에 영문을 병기하고 제품 행과 정렬은 그대로 둔다", () => {

@@ -47,8 +47,9 @@ import {
   formatWeightRange,
   getBrandLabel,
   getColorCandidates,
-  getDisplayBrand,
   getLabeledProductName,
+  getPageBrand,
+  getPageProductName,
   getProductName,
   getSizeCandidates,
   getWeightRange,
@@ -99,6 +100,9 @@ const RELATED_LIMIT = 12;
 const PUBLIC_TRIPS_LIMIT = 6;
 const PUBLIC_TRIPS_QUERY_LIMIT = 20;
 const MAX_BRAND_PRODUCTS = 500;
+// 브랜드 첫 문단에 제품 수를 적을 세부 카테고리와 차례(GP-13). 그룹으로 세면 파우치가 배낭이 된다.
+const LEAD_CATEGORIES = ["tent", "sleeping_bag", "backpack", "mat"];
+const MAX_ITEM_LIST_PRODUCTS = 50;
 // Firestore `in` / `array-contains-any` 조건의 값 개수 상한.
 const IN_QUERY_LIMIT = 30;
 // 공개 여행은 목록에 쓰는 공개 요약 필드만 읽는다(날짜·좌표 없음).
@@ -224,8 +228,8 @@ const summarizeProduct = (key, variants, language) => {
 
   return {
     key,
-    name,
-    brand: getDisplayBrand(first, language),
+    name: getPageProductName(first, name, language),
+    brand: getPageBrand(first, language),
     brandLabel: getBrandLabel(first, language),
     titleName: getLabeledProductName(first, name, language),
     category,
@@ -237,11 +241,12 @@ const summarizeProduct = (key, variants, language) => {
 // 카탈로그 요약의 제품 → 목록 행에 쓰는 값.
 const toListProduct = (entry, brand, language) => ({
   key: entry.key,
-  name: entry.names[language],
+  name: getPageProductName({company: entry.brandKey}, entry.names[language], language),
   brand,
   category: entry.category,
   groupKey: getCategoryGroup(entry.category).key,
   range: entry.weight,
+  languages: entry.languages,
 });
 
 // 무게를 아는 제품 먼저, 그다음 이름순.
@@ -366,6 +371,41 @@ const buildProductJsonLd = ({product, url, description, categoryLabel, rating}) 
       description,
     },
   };
+
+const renderJsonLd = (value) =>
+  `<script type="application/ld+json">${serializeJsonLd(value)}</script>`;
+
+// 이동 경로. crumbs = [{name, path}].
+const buildBreadcrumbJsonLd = (crumbs) => ({
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": crumbs.map(({name, path}, index) => ({
+    "@type": "ListItem",
+    "position": index + 1,
+    name,
+    "item": toAbsoluteUrl(path),
+  })),
+});
+
+// 목록 페이지(GP-13). items = [{name, path}] — 색인 대상만 넘긴다. 없으면 목록을 뺀다.
+const buildCollectionJsonLd = ({name, url, description, items}) => ({
+  "@context": "https://schema.org",
+  "@type": "CollectionPage",
+  name,
+  url,
+  description,
+  ...(items.length > 0 ? {
+    mainEntity: {
+      "@type": "ItemList",
+      "itemListElement": items.map((item, index) => ({
+        "@type": "ListItem",
+        "position": index + 1,
+        "name": item.name,
+        "url": toAbsoluteUrl(item.path),
+      })),
+    },
+  } : {}),
+});
 
 // 색인 대상 언어끼리만 잇는다. x-default 는 한국어. 이 페이지가 색인 대상이 아니면 넣지 않는다.
 const renderAlternates = (language, languages, getPath) => {
@@ -744,6 +784,14 @@ export const buildProductResponse = ({template, language, key, result, catalog})
         .map((entry) => toListProduct(entry, product.brand, language)) :
     [];
   const jsonLd = buildProductJsonLd({product, url, description, categoryLabel, rating});
+  // 브랜드 페이지가 없으면 그 단계를 뺀다 — 중간 단계는 주소가 있어야 한다.
+  const breadcrumb = buildBreadcrumbJsonLd([
+    {name: text.allBrands, path: getGearIndexPath(language)},
+    ...(product.brand && isValidGearKey(company) ?
+      [{name: product.brand, path: getGearBrandPath(language, company)}] :
+      []),
+    {name: fullName, path: getGearPath(language, canonicalKey)},
+  ]);
 
   return buildPageResponse({
     template,
@@ -760,7 +808,8 @@ export const buildProductResponse = ({template, language, key, result, catalog})
       canonicalKey === key ?
         renderAlternates(language, languages, (entry) => getGearPath(entry, key)) :
         "",
-      `<script type="application/ld+json">${serializeJsonLd(jsonLd)}</script>`,
+      renderJsonLd(jsonLd),
+      renderJsonLd(breadcrumb),
     ].filter((tag) => tag.length > 0).join("\n    "),
     bodyHtml: renderProductBody({
       product,
@@ -778,6 +827,19 @@ export const buildProductResponse = ({template, language, key, result, catalog})
   });
 };
 
+// 브랜드 첫 문단의 카테고리별 제품 수 문장(GP-13). 적을 카테고리가 없으면 "".
+const buildCategorySentence = (products, language) => {
+  const counts = LEAD_CATEGORIES
+      .map((key) => ({
+        label: getGroupLabel(key, language),
+        count: products.filter(({category}) => category === key).length,
+      }))
+      .filter(({count}) => count > 0)
+      .map(({label, count}) => ({label, count: formatNumber(count)}));
+
+  return counts.length > 0 ? GEAR_TEXT[language].categorySentence(counts) : "";
+};
+
 // company 는 정규 키. catalog 는 카탈로그 요약(없으면 null → 503).
 export const buildBrandResponse = ({template, language, company, catalog}) => {
   if (catalog === null) {
@@ -792,14 +854,23 @@ export const buildBrandResponse = ({template, language, company, catalog}) => {
 
   const text = GEAR_TEXT[language];
   const {languages} = entry;
-  const brand = getDisplayBrand(entry, language);
+  const brand = getPageBrand(entry, language);
   const brandLabel = getBrandLabel(entry, language);
   const products = catalog.productsByBrand.get(company)
       .map((product) => toListProduct(product, brand, language))
       .sort(createProductComparator(language));
-  const shown = products.slice(0, MAX_BRAND_PRODUCTS);
+  // 카테고리 순서로 모은 뒤에 자른다 — 의류가 많은 브랜드에서 텐트·침낭이 빠지지 않게(GP-13).
+  const shown = CATEGORY_GROUPS
+      .flatMap(({key}) => products.filter(({groupKey}) => groupKey === key))
+      .slice(0, MAX_BRAND_PRODUCTS);
   const getPath = (pathLanguage) => getGearBrandPath(pathLanguage, company);
-  const lead = text.brandSentence(brandLabel, formatNumber(products.length));
+  const buildFacts = (name) => [
+    text.brandSentence(name, formatNumber(products.length)),
+    buildCategorySentence(products, language),
+  ].filter((sentence) => sentence.length > 0).join(" ");
+  const buildDescription = (name) => truncateDescription(buildFacts(name));
+  const lead = buildFacts(brandLabel) +
+    (shown.length < products.length ? ` ${text.brandLimited(shown.length)}` : "");
   const sections = CATEGORY_GROUPS
       .map((group) => ({
         group,
@@ -812,25 +883,42 @@ export const buildBrandResponse = ({template, language, company, catalog}) => {
         `${renderProductList(items, language)}</section>`)
       .join("");
   const title = text.brandTitle(brandLabel);
+  const url = toAbsoluteUrl(getPath(language));
+  // 구조화 데이터에는 병기하지 않은 브랜드를 쓴다(GP-1·GP-12).
+  const collection = buildCollectionJsonLd({
+    name: text.brandTitle(brand),
+    url,
+    description: buildDescription(brand),
+    items: shown.filter((product) => product.languages.includes(language))
+        .slice(0, MAX_ITEM_LIST_PRODUCTS)
+        .map((product) => ({
+          name: joinBrandName(brand, product.name),
+          path: getGearPath(language, product.key),
+        })),
+  });
+  const breadcrumb = buildBreadcrumbJsonLd([
+    {name: text.allBrands, path: getGearIndexPath(language)},
+    {name: brand, path: getPath(language)},
+  ]);
 
   return buildPageResponse({
     template,
     language,
     meta: {
       title: `${title}${SITE_SUFFIX}`,
-      description: truncateDescription(lead),
-      url: toAbsoluteUrl(getPath(language)),
+      description: buildDescription(brandLabel),
+      url,
       robots: languages.includes(language) ? ROBOTS_INDEX : ROBOTS_NOINDEX,
     },
-    headHtml: renderAlternates(language, languages, getPath),
+    headHtml: [
+      renderAlternates(language, languages, getPath),
+      renderJsonLd(collection),
+      renderJsonLd(breadcrumb),
+    ].filter((tag) => tag.length > 0).join("\n    "),
     bodyHtml: wrapMain(
         `<p class="gp-crumbs">${link(getGearIndexPath(language), text.allBrands)}</p>` +
         `<h1 class="gp-title">${escapeHtml(title)}</h1>` +
-        `<p class="gp-lead">${escapeHtml(lead)}` +
-        (shown.length < products.length ?
-          ` ${escapeHtml(text.brandLimited(shown.length))}` :
-          "") +
-        `</p>${sections}${renderInstall(language)}`,
+        `<p class="gp-lead">${escapeHtml(lead)}</p>${sections}${renderInstall(language)}`,
         {language, languages, getPath},
     ),
   });
@@ -846,7 +934,7 @@ export const buildIndexResponse = ({template, language, catalog}) => {
   const text = GEAR_TEXT[language];
   const collator = new Intl.Collator(language, {numeric: true});
   const brands = catalog.brands
-      .map((entry) => ({...entry, label: getDisplayBrand(entry, language)}))
+      .map((entry) => ({...entry, label: getPageBrand(entry, language)}))
       .sort((a, b) => collator.compare(a.label, b.label) ||
         b.productCount - a.productCount);
   const lead = text.indexSentence(
@@ -860,17 +948,27 @@ export const buildIndexResponse = ({template, language, catalog}) => {
         getBrandLabel(entry, language),
         text.productCount(entry.productCount),
     )).join("");
+  const url = toAbsoluteUrl(getGearIndexPath(language));
+  const description = truncateDescription(lead);
+  const collection = buildCollectionJsonLd({
+    name: text.indexTitle,
+    url,
+    description,
+    items: brands.filter((entry) => entry.languages.includes(language))
+        .map((entry) => ({name: entry.label, path: getGearBrandPath(language, entry.key)})),
+  });
 
   return buildPageResponse({
     template,
     language,
     meta: {
       title: `${text.indexTitle}${SITE_SUFFIX}`,
-      description: truncateDescription(lead),
-      url: toAbsoluteUrl(getGearIndexPath(language)),
+      description,
+      url,
       robots: ROBOTS_INDEX,
     },
-    headHtml: renderAlternates(language, GEAR_LANGUAGES, getGearIndexPath),
+    headHtml: `${renderAlternates(language, GEAR_LANGUAGES, getGearIndexPath)}\n    ` +
+      renderJsonLd(collection),
     bodyHtml: wrapMain(
         `<h1 class="gp-title">${escapeHtml(text.indexTitle)}</h1>` +
         `<p class="gp-lead">${escapeHtml(lead)}</p>` +

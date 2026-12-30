@@ -45,6 +45,8 @@ export const GEAR_TEXT = Object.freeze({
     brandSentence: (brand, count) =>
       `useless 카탈로그에 있는 ${brand} 제품은 ${count}개입니다.`,
     brandLimited: (count) => `이 페이지에는 ${count}개만 보여요`,
+    categorySentence: (counts) =>
+      `카테고리별로는 ${counts.map(({label, count}) => `${label} ${count}개`).join(", ")}입니다.`,
     indexTitle: "브랜드별 백패킹 장비 무게",
     indexSentence: (brandCount, productCount) =>
       `useless 카탈로그에 있는 브랜드 ${brandCount}개, 제품 ${productCount}개의 무게와 스펙입니다.`,
@@ -95,6 +97,11 @@ export const GEAR_TEXT = Object.freeze({
     brandSentence: (brand, count) =>
       `The useless app's catalog lists ${count} ${brand} ${count === 1 ? "product" : "products"}.`,
     brandLimited: (count) => `This page shows ${count} of them.`,
+    categorySentence: (counts) => {
+      const list = counts.map(({label, count}) => `${label.toLowerCase()}s: ${count}`).join(", ");
+
+      return `${list.charAt(0).toUpperCase()}${list.slice(1)}.`;
+    },
     indexTitle: "Backpacking Gear Weights by Brand",
     indexSentence: (brandCount, productCount) =>
       `Weights and specs for ${productCount} products from ${brandCount} brands in the useless app's catalog.`,
@@ -139,10 +146,12 @@ export const GEAR_TEXT = Object.freeze({
     brandLink: (brand) => `${brand}の製品をすべて見る`,
     installTitle: "アプリでザックの重量を計算",
     installBody: "uselessアプリでギアをリストに入れると、ザックの重量を自動で合計します。",
-    brandTitle: (brand) => `${brand} のギア重量一覧`,
+    brandTitle: (brand) => `${brand}のギア重量一覧`,
     brandSentence: (brand, count) =>
       `uselessのカタログには${brand}の製品が${count}件あります。`,
     brandLimited: (count) => `このページには${count}件を表示しています。`,
+    categorySentence: (counts) =>
+      `カテゴリー別では、${counts.map(({label, count}) => `${label}${count}件`).join("、")}です。`,
     indexTitle: "ブランド別 バックパッキングギアの重量",
     indexSentence: (brandCount, productCount) =>
       `uselessのカタログにある${brandCount}ブランド、${productCount}製品の重量とスペックです。`,
