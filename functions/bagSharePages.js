@@ -29,6 +29,7 @@ import {getCategoryGroup, isValidTripId} from "./tripPages.js";
 import {
   BAG_SHARE_TEXT,
   WeightUnit,
+  formatCategoryWeight,
   formatDateRange,
   formatGrams,
   formatKilograms,
@@ -153,9 +154,17 @@ const BAG_SHARE_STYLE = `<style id="bag-share-style">
       .bs-units button:focus-visible span { position: relative; outline: 2px solid #1A1A1A; outline-offset: 2px; }
       .bs-bar { display: flex; gap: 2px; height: 10px; margin-top: 12px; border-radius: 5px; overflow: hidden; }
       .bs-bar span { flex-basis: 0; min-width: 0; }
-      #${STATIC_ROOT_ID} .bs-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; }
-      .bs-legend li { display: flex; align-items: center; gap: 6px; }
-      .bs-dot { width: 8px; height: 8px; border-radius: 4px; }
+      #${STATIC_ROOT_ID} .bs-legend { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+      .bs-legend li { display: flex; align-items: baseline; gap: 8px; }
+      .bs-dot { position: relative; top: -0.1em; flex: none; width: 8px; height: 8px; border-radius: 4px; }
+      .bs-entry { flex: 1; min-width: 0; }
+      .bs-entry-line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; }
+      .bs-entry-values { display: flex; align-items: baseline; margin-left: auto; white-space: nowrap; }
+      .bs-percent { min-width: 3.6em; color: #767676; font-variant-numeric: tabular-nums; text-align: right; }
+      #${STATIC_ROOT_ID} .bs-parts { display: flex; flex-wrap: wrap; margin: 4px -0.75em 0 0; font-size: 13px; line-height: 18px; color: #767676; }
+      .bs-parts > span { position: relative; padding-right: 0.75em; }
+      .bs-separator { position: absolute; margin-left: 0.25em; }
+      .bs-parts .bs-num { color: #1A1A1A; }
       .bs-bar span, .bs-dot { forced-color-adjust: none; print-color-adjust: exact; }
       .bs-sticky { position: sticky; top: 0; z-index: 1; margin: 8px -24px 0; padding-top: 16px; background: #FFFFFF; }
       #${STATIC_ROOT_ID} .bs-count { padding: 0 24px; font-size: 18px; line-height: 24px; letter-spacing: -0.2px; font-weight: 600; }
@@ -167,7 +176,8 @@ const BAG_SHARE_STYLE = `<style id="bag-share-style">
       .bs-chips a:focus-visible span { outline: 2px solid #1A1A1A; outline-offset: 2px; }
       .bs-chips a[aria-current] span { background: #1A1A1A; color: #FFFFFF; }
       .bs-group { margin-bottom: 28px; scroll-margin-top: 100px; }
-      #${STATIC_ROOT_ID} .bs-group-title { font-size: 14px; line-height: 20px; font-weight: 700; color: #767676; }
+      #${STATIC_ROOT_ID} .bs-group-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; font-size: 14px; line-height: 20px; font-weight: 700; color: #767676; }
+      .bs-group-title .bs-num { color: #1A1A1A; }
       .bs-group li { padding: 14px 0; border-top: 1px solid #EDEDED; }
       .bs-group li:first-child { border-top: none; }
       #${STATIC_ROOT_ID} .bs-name { margin-top: 2px; font-size: 16px; line-height: 22px; font-weight: 500; }
@@ -412,7 +422,7 @@ export const buildGearGroups = (gears, language) => {
       .map((group) => ({...group, weight: sumWeight(group.rows)}));
 };
 
-// 구성 막대: 배낭·텐트·침낭·매트는 `핵심 장비` 하나로, 무거운 순. 무게를 하나도 모르면 빈 목록.
+// 구성 막대와 표: 배낭·텐트·침낭·매트는 `핵심 장비` 하나로 묶고 구성(parts)을 남긴다. 무거운 순. 무게를 하나도 모르면 빈 목록.
 export const buildBreakdown = (groups, language) => {
   const total = groups.reduce((sum, group) => sum + group.weight, 0);
 
@@ -428,15 +438,17 @@ export const buildBreakdown = (groups, language) => {
       key: BASE_KEY,
       label: BAG_SHARE_TEXT[language].base,
       weight: baseGroups.reduce((sum, group) => sum + group.weight, 0),
+      parts: baseGroups.map(({key, label, weight}) => ({key, label, weight})),
     });
   }
 
   return entries
       .sort((left, right) => right.weight - left.weight)
-      .map(({key, label, weight}, index) => ({
+      .map(({key, label, weight, parts = []}, index) => ({
         key,
         label,
         weight,
+        parts,
         percentage: weight / total * 100,
         color: PALETTE[index % PALETTE.length],
       }));
@@ -575,22 +587,45 @@ const renderRoleWeights = (view, language) => {
   return `<p class="bs-roles">${piecesHtml}</p>`;
 };
 
-const renderBreakdown = (breakdown) => {
+const renderCategoryWeight = (grams) =>
+  renderWeight(formatCategoryWeight(grams), formatPoundOunces(grams));
+
+// 핵심 장비의 구성. 구분점은 앞 조각의 오른쪽 여백에 두어 줄이 점으로 시작하거나 점만 남지 않는다.
+const renderBreakdownParts = (parts) => {
+  if (parts.length === 0) {
+    return "";
+  }
+
+  const piecesHtml = parts.map(({label, weight}, index) =>
+    `<span>${escapeHtml(label)} ${renderCategoryWeight(weight)}` +
+    `${index < parts.length - 1 ? ` <span class="bs-separator">·</span>` : ""}</span>`).join(" ");
+
+  return `<p class="bs-parts">${piecesHtml}</p>`;
+};
+
+const renderBreakdownRow = (entry) =>
+  `<li><span class="bs-dot" style="background:${entry.color}"></span>` +
+  `<div class="bs-entry"><div class="bs-entry-line">` +
+  `<span class="bs-entry-name">${escapeHtml(entry.label)}</span> ` +
+  `<span class="bs-entry-values">${renderCategoryWeight(entry.weight)} ` +
+  `<span class="bs-percent">${Math.round(entry.percentage)}%</span></span></div>` +
+  `${renderBreakdownParts(entry.parts)}</div></li>`;
+
+const renderBreakdown = (breakdown, language) => {
   if (breakdown.length === 0) {
     return "";
   }
 
-  // 무게가 0 인 묶음은 막대에 자리(간격)를 만들지 않고 범례에만 둔다.
+  // 무게가 0 인 묶음은 막대에 자리(간격)를 만들지 않고 표에만 둔다.
   const segments = breakdown.filter((entry) => entry.weight > 0).map((entry) =>
     `<span style="flex-grow:${entry.percentage.toFixed(3)};` +
     `background:${entry.color}"></span>`).join("");
-  const legend = breakdown.map((entry) =>
-    `<li><span class="bs-dot" style="background:${entry.color}"></span>` +
-    `<span class="bs-label">${escapeHtml(entry.label)} ` +
-    `${Math.round(entry.percentage)}%</span></li>`).join("");
 
+  // list-style 을 끄면 Safari 가 목록으로 읽지 않아 role 을 적는다.
   return `<div class="bs-bar" aria-hidden="true">${segments}</div>` +
-    `<ul class="bs-legend">${legend}</ul>`;
+    `<ul class="bs-legend" role="list" ` +
+    `aria-label="${escapeHtml(BAG_SHARE_TEXT[language].breakdownLabel)}">` +
+    `${breakdown.map(renderBreakdownRow).join("")}</ul>`;
 };
 
 const getRoleLabel = (role, language) => {
@@ -616,6 +651,11 @@ const renderGearRow = (row, language) => {
 
 const getGroupAnchor = (group) => `gear-${group.key}`;
 
+// 소계를 모르거나 0 이면 이름만 둔다.
+const renderGroupTitle = (group) =>
+  `<h3 class="bs-group-title"><span>${escapeHtml(group.label)}</span>` +
+  `${group.weight > 0 ? ` <span>${renderCategoryWeight(group.weight)}</span>` : ""}</h3>`;
+
 const renderGears = (view, language) => {
   const text = BAG_SHARE_TEXT[language];
   const countHtml = `<h2 class="bs-count">${escapeHtml(text.gearCount(view.gearCount))}</h2>`;
@@ -629,7 +669,7 @@ const renderGears = (view, language) => {
     `<a href="#${getGroupAnchor(group)}"><span>${escapeHtml(group.label)}</span></a>`).join("");
   const sections = view.groups.map((group) =>
     `<section class="bs-group" id="${getGroupAnchor(group)}">` +
-    `<h3 class="bs-group-title">${escapeHtml(group.label)}</h3>` +
+    renderGroupTitle(group) +
     `<ul>${group.rows.map((row) => renderGearRow(row, language)).join("")}</ul></section>`).join("");
 
   return `<div class="bs-sticky">${countHtml}` +
@@ -647,7 +687,7 @@ export const renderBagBody = (view, language, unit = null) => wrapPage({
     `<p class="bs-label">${escapeHtml(BAG_SHARE_TEXT[language].totalWeight)}</p>` +
     `<p class="bs-total">${renderTotalWeight(view.totalWeight)}</p></div>` +
     `${renderUnitToggle(language)}</div>${renderRoleWeights(view, language)}` +
-    `${renderBreakdown(view.breakdown)}${renderGears(view, language)}`,
+    `${renderBreakdown(view.breakdown, language)}${renderGears(view, language)}`,
   bannerHtml: renderBanner(language),
   footerHtml: renderFooter(language),
   scriptHtml: PAGE_SCRIPT,
