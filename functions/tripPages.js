@@ -22,6 +22,14 @@ import {
   getTripPath,
 } from "./tripSitemap.js";
 import {withTimeout} from "./asyncLoader.js";
+import {
+  formatQuantity,
+  formatUnitQuantity,
+  hasMultiple,
+  multiplyWeight,
+  readQuantity,
+  roundWeight,
+} from "./gearQuantity.js";
 import {readWeight} from "./tripExchangeSnapshot.js";
 
 // 여행 둘러보기 웹 공개 페이지(앱 레포 specs/TripExchange.md TX-10·TX-11).
@@ -268,8 +276,9 @@ export const parseTripPath = (path) => {
 
 // --- 표시 값 ---
 
-const formatThousands = (value) =>
-  String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+const groupThousands = (text) => text.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+
+const formatThousands = (value) => groupThousands(String(Math.round(value)));
 
 export const formatKg = (grams) => `${(readNumber(grams) / 1000).toFixed(1)}kg`;
 
@@ -367,7 +376,7 @@ export const buildCategoryBreakdown = (gears) => {
 
     totals.set(group.key, {
       ...current,
-      weight: current.weight + readNumber(gear.weight),
+      weight: current.weight + multiplyWeight(readNumber(gear.weight), gear.quantity),
       count: current.count + 1,
     });
   });
@@ -492,10 +501,32 @@ const renderAppLink = (scheme, label) =>
   `<p class="tp-store"><a href="${escapeHtml(APP_STORE_URL)}">App Store</a> · ` +
   `<a href="${escapeHtml(PLAY_STORE_URL)}">Google Play</a></p>`;
 
+// 수량 행의 무게. 곱셈이 맞아 보이게 소수 둘째 자리까지 적는다(끝의 0 은 없다).
+const formatExactGrams = (grams) => `${groupThousands(String(roundWeight(grams)))}g`;
+
+// `180g · 60g × 3`. 사본은 모르는 무게를 0 으로 저장하므로 0 이면 `×3` 만 적는다. 1개면 무게만.
+const formatGearWeights = (gear) => {
+  const quantity = readQuantity(gear.quantity);
+  const unitWeight = readNumber(gear.weight);
+
+  if (!hasMultiple(quantity)) {
+    return formatGrams(unitWeight);
+  }
+
+  if (unitWeight <= 0) {
+    return formatQuantity(quantity);
+  }
+
+  return joinParts([
+    formatExactGrams(multiplyWeight(unitWeight, quantity)),
+    formatUnitQuantity(formatExactGrams(unitWeight), quantity),
+  ]);
+};
+
 const renderGearRow = (gear) => {
   const name = getGearDisplayName(gear) || "이름 없는 장비";
   const meta = joinParts([
-    formatGrams(gear.weight),
+    formatGearWeights(gear),
     getGearBrand(gear),
     getCategoryLabel(gear.category),
   ]);

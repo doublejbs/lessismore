@@ -313,6 +313,68 @@ test("buildPublicTrip: gearIds 는 커스텀 제외·중복 제거", () => {
   assert.deepEqual(trip.gearIds, ["a", "d"]);
 });
 
+// --- 장비 수량(GQ-7) ---
+
+test("사본: 2개 이상만 quantity, weight 는 한 개 무게, totalWeight 는 곱한 합", () => {
+  const gearsById = {
+    a: makeGear({weight: "60"}),
+    b: makeGear({weight: 500}),
+    c: makeGear({weight: "abc"}),
+  };
+  const buildTrip = (gearQuantities) => {
+    const bag = {...BAG, gearQuantities};
+
+    return buildPublicTrip({bag, gears: listBagGears(bag, gearsById), ownerName: "n"});
+  };
+  const trip = buildTrip({a: 3, b: 1, c: 2, gone: 9});
+
+  assert.deepEqual(trip.gears.map(({id, weight, quantity}) => [id, weight, quantity]),
+      [["a", 60, 3], ["b", 500, undefined], ["c", 0, 2]]);
+  assert.equal("quantity" in trip.gears[1], false);
+  assert.equal(trip.totalWeight, 680);
+  assert.equal(trip.gearCount, 3);
+  assert.equal("gearQuantities" in trip, false);
+
+  const plain = buildTrip(undefined);
+
+  assert.equal(plain.totalWeight, 560);
+  [null, {}, "a", {a: 1}, {a: 0, b: 100, c: "2"}, {a: 1.5, gone: 3}].forEach((value) =>
+    assert.deepEqual(buildTrip(value), plain, JSON.stringify(value)));
+
+  // 이미 있는 사본은 다시 쓰지 않고, 수량이 바뀌면 다시 쓴다.
+  assert.equal(isSnapshotUnchanged({...plain, sharedAt: 1}, buildTrip({})), true);
+  assert.equal(isSnapshotUnchanged({...plain, sharedAt: 1}, trip), false);
+  assert.equal(isSnapshotUnchanged({...trip, sharedAt: 1}, trip), true);
+  // 무게를 모르는 장비는 총 무게가 같아도 수량 변경으로 다시 쓴다.
+  assert.equal(isSnapshotUnchanged(plain, buildTrip({c: 2})), false);
+});
+
+test("사본: 수량을 곱한 총 무게에 소수 오차를 남기지 않고, 수량이 없으면 합 그대로다", () => {
+  const gearsById = {a: makeGear({weight: 33.4}), b: makeGear({weight: 0.1}), c: makeGear({weight: 0.2})};
+  const getTotal = (gears, gearQuantities) => {
+    const bag = {...BAG, gears, gearQuantities};
+
+    return buildPublicTrip({bag, gears: listBagGears(bag, gearsById)}).totalWeight;
+  };
+
+  assert.equal(getTotal(["a"], {a: 3}), 100.2);
+  assert.equal(getTotal(["b", "c"], {b: 2, c: 2}), 0.6);
+  assert.equal(getTotal(["b", "c"], {c: 5, b: 2}), 1.2);
+  assert.equal(getTotal(["a", "b", "c"], {a: 3}), 100.5);
+  // 이미 저장된 사본과 달라지지 않게 반올림하지 않는다.
+  assert.equal(getTotal(["b", "c"]), 0.1 + 0.2);
+});
+
+test("hasRelevantBagChange: 수량 값이 바뀌면 true, 키 순서만 다르면 false", () => {
+  const withQuantities = (gearQuantities) => ({...BAG, gearQuantities});
+
+  assert.equal(hasRelevantBagChange(BAG, withQuantities({a: 2})), true);
+  assert.equal(hasRelevantBagChange(withQuantities({a: 2}), withQuantities({a: 3})), true);
+  assert.equal(hasRelevantBagChange(withQuantities({a: 2, b: 2}), withQuantities({a: 2})), true);
+  assert.equal(hasRelevantBagChange(withQuantities({a: 2, b: 3}), withQuantities({b: 3, a: 2})),
+      false);
+});
+
 // --- 자격 ---
 
 test("computeEligibility: 공유 중 수·최대 장비 수", () => {

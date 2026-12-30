@@ -1,6 +1,15 @@
 // 여행 둘러보기 공개 스냅샷(앱 레포 specs/TripExchange.md TX-1·TX-3, DataModel.md DM-39).
 // Firebase 를 import 하지 않는 순수 함수만 둔다 — tripExchange.js(트리거)가 조립한다.
 
+import {
+  hasMultiple,
+  multiplyWeight,
+  readGearQuantity,
+  readQuantity,
+  roundWeight,
+  toQuantityField,
+} from "./gearQuantity.js";
+
 // 장비가 이 수보다 적은 여행은 공유하지 않는다(TX-1).
 export const MIN_SHARED_GEAR_COUNT = 5;
 
@@ -47,6 +56,7 @@ export const RELEVANT_GEAR_FIELDS = [
 const RELEVANT_BAG_FIELDS = [
   "name",
   "gears",
+  "gearQuantities",
   "startDate",
   "endDate",
   "userId",
@@ -231,6 +241,7 @@ export const normalizeGear = (gearDoc, id) => {
 };
 
 // 배낭 장비 id 순서대로, 창고에 있는 장비만(중복 id 는 한 번만) 정규화한다.
+// 2개 이상 담은 장비에는 quantity 를 붙인다(weight 는 한 개 무게 그대로 — GQ-7).
 // gearsById: {[id]: gearData} 또는 Map.
 export const listBagGears = (bag, gearsById) => {
   const lookup = (id) => {
@@ -258,7 +269,10 @@ export const listBagGears = (bag, gearsById) => {
       return;
     }
 
-    gears.push(normalizeGear(data, rawId));
+    gears.push({
+      ...normalizeGear(data, rawId),
+      ...toQuantityField(readGearQuantity(bag.gearQuantities, rawId)),
+    });
   });
 
   return gears;
@@ -284,8 +298,15 @@ const collectCatalogGearIds = (gears) => {
   return ids;
 };
 
-const sumWeight = (gears) =>
-  gears.reduce((total, gear) => total + gear.weight, 0);
+// 수량이 있으면 더하며 생긴 소수 오차도 0.01g 에서 정리한다.
+// 수량이 없는 여행은 이미 저장된 사본과 같은 값이 나오게 합을 그대로 둔다.
+const sumWeight = (gears) => {
+  const total = gears.reduce((sum, gear) =>
+    sum + multiplyWeight(gear.weight, gear.quantity), 0);
+  const hasQuantity = gears.some((gear) => hasMultiple(readQuantity(gear.quantity)));
+
+  return hasQuantity ? roundWeight(total) : total;
+};
 
 // DM-39 public-trips 문서(sharedAt·hidden·commentCount 제외 — 호출부가 붙인다).
 // 정확한 날짜·좌표·예정 여행 날씨·메모는 절대 넣지 않는다(TX-1). 없는 옵셔널 필드는 키 자체를 뺀다.
