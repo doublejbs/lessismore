@@ -1,3 +1,4 @@
+import {formatOunces} from "./bagSharePageText.js";
 import {readString} from "./groupInviteHtml.js";
 import {
   BRAND_LABELS,
@@ -237,8 +238,23 @@ export const getWeightRange = (variants) => {
   return {min: Math.min(...weights), max: Math.max(...weights)};
 };
 
-// `1,180g` · `420–460g` · 모르면 "".
-export const formatWeightRange = (range) => {
+// `15.2–15.9 oz` · 한쪽이라도 1 lb 이상이면 `15.2 oz – 1 lb 1.8 oz` · 반올림해 같으면 하나만.
+const formatOunceRange = ({min, max}) => {
+  const minOunces = formatOunces(min);
+  const maxOunces = formatOunces(max);
+
+  if (minOunces === maxOunces) {
+    return minOunces;
+  }
+
+  return maxOunces.includes("lb") ?
+    `${minOunces} – ${maxOunces}` :
+    `${minOunces.replace(/ oz$/, "")}–${maxOunces}`;
+};
+
+// `1,180g` · `420–460g` · 모르면 "". 영어는 `15.2–15.9 oz (431–450 g)`(GP-15).
+// "–" 는 그램 값이 갈릴 때만 들어간다 — 첫 문장이 이것으로 범위를 가린다.
+export const formatWeightRange = (range, language) => {
   if (!range) {
     return "";
   }
@@ -246,5 +262,13 @@ export const formatWeightRange = (range) => {
   const min = formatNumber(range.min);
   const max = formatNumber(range.max);
 
-  return min === max ? `${min}g` : `${min}–${max}g`;
+  const grams = min === max ? min : `${min}–${max}`;
+
+  if (language !== GearLanguage.ENGLISH) {
+    return `${grams}g`;
+  }
+
+  const ounces = min === max ? formatOunces(range.min) : formatOunceRange(range);
+
+  return `${ounces} (${grams} g)`;
 };

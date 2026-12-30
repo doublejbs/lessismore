@@ -16,6 +16,7 @@ import {
   toSitemapUrl,
   truncateDescription,
 } from "./campSpotPages.js";
+import {formatPoundOunces} from "./bagSharePageText.js";
 import {CATEGORY_GROUPS, getCategoryGroup} from "./tripPages.js";
 import {getTripPath} from "./tripSitemap.js";
 import {createLruCache, withTimeout} from "./asyncLoader.js";
@@ -140,6 +141,7 @@ const GEAR_STYLE = `<style id="gear-page-style">
       main > .gp-title:first-child { margin-top: 40px; }
       .gp-lead { font-size: 16px; line-height: 26px; color: #555555; margin: 8px 0 0; }
       .gp-weight { font-size: 30px; line-height: 34px; font-weight: 700; margin: 16px 0 0; font-variant-numeric: tabular-nums; }
+      .gp-weight span { white-space: nowrap; }
       .gp-section { margin-top: 32px; padding-top: 32px; border-top: 1px solid #EDEDED; }
       .gp-section-title { font-size: 20px; line-height: 28px; letter-spacing: -0.2px; font-weight: 700; margin: 0 0 8px; }
       .gp-table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 20px; }
@@ -502,7 +504,7 @@ const renderVariantTable = (variants, language) => {
       color: pickFirst(getColorCandidates(gear, language)),
       size: pickFirst(getSizeCandidates(gear, language)),
       sortSize: pickFirst([gear.size, gear.sizeKorean]),
-      weight: formatWeightRange(getWeightRange([gear])) || text.noWeight,
+      weight: formatWeightRange(getWeightRange([gear]), language) || text.noWeight,
     };
 
     return [JSON.stringify([row.color, row.size, row.weight]), row];
@@ -531,7 +533,7 @@ const renderVariantTable = (variants, language) => {
 
 const renderProductRow = (product, language, categoryLabel) => {
   const meta = [
-    formatWeightRange(product.range) || GEAR_TEXT[language].noWeight,
+    formatWeightRange(product.range, language) || GEAR_TEXT[language].noWeight,
     product.brand,
     categoryLabel,
   ].filter((piece) => piece.length > 0).join(" · ");
@@ -546,6 +548,15 @@ const renderProductList = (products, language) =>
       getFineCategoryLabel(product.category, product.groupKey, language),
   )).join("")}</ul>`;
 
+// 배낭 합계라 영어의 온스는 공유 배낭 화면처럼 정수로 쓴다(GP-15).
+const formatTripWeight = (totalWeight, language) => {
+  const grams = formatNumber(Math.round(totalWeight));
+
+  return language === GearLanguage.ENGLISH ?
+    `${formatPoundOunces(totalWeight)} (${grams} g)` :
+    `${grams}g`;
+};
+
 const renderTripsSection = (trips, language) => {
   if (!Array.isArray(trips) || trips.length === 0) {
     return "";
@@ -557,7 +568,7 @@ const renderTripsSection = (trips, language) => {
     const title = readString(data.name) || text.tripFallbackName;
     const weight = typeof data.totalWeight === "number" &&
         Number.isFinite(data.totalWeight) && data.totalWeight > 0 ?
-      `${formatNumber(Math.round(data.totalWeight))}g` :
+      formatTripWeight(data.totalWeight, language) :
       "";
     const nights = typeof data.nights === "number" &&
         Number.isFinite(data.nights) && data.nights >= 0 ?
@@ -585,6 +596,15 @@ const renderProductPreview = (productUrl, imageUrl, label) => {
     `<span>${escapeHtml(label)}</span></a>`;
 };
 
+// 좁은 화면에서 `14.6` 과 `oz` 가 갈리지 않게, 줄은 범위의 `–` 뒤와 괄호 앞에서만 바뀐다(GP-15).
+const renderLargeWeight = (weight) => {
+  const pieces = escapeHtml(weight).split(/(?<=–) | (?=\()/);
+
+  return pieces.length === 1 ?
+    pieces[0] :
+    pieces.map((piece) => `<span>${piece}</span>`).join(" ");
+};
+
 const renderProductBody = ({product, variants, trips, related, rating, language,
   languages, lead, categoryLabel, company, previewImage}) => {
   const text = GEAR_TEXT[language];
@@ -593,7 +613,7 @@ const renderProductBody = ({product, variants, trips, related, rating, language,
   const renderBrand = (label) => hasBrandPage ?
     link(getGearBrandPath(language, company), label) :
     escapeHtml(label);
-  const weight = formatWeightRange(product.range);
+  const weight = formatWeightRange(product.range, language);
   const productUrl = variants.map((gear) => readProductUrl(gear.productUrl))
       .find((url) => url.length > 0);
   const specRows = buildSpecRows(variants.map((gear) => gear.specs), {
@@ -619,7 +639,7 @@ const renderProductBody = ({product, variants, trips, related, rating, language,
       `<p class="gp-crumbs">${crumbs}</p><article>` +
       `<h1 class="gp-title">${escapeHtml(joinBrandName(product.brand, product.name))}</h1>` +
       `<p class="gp-lead">${escapeHtml(lead)}</p>` +
-      (weight ? `<p class="gp-weight">${escapeHtml(weight)}</p>` : "") +
+      (weight ? `<p class="gp-weight">${renderLargeWeight(weight)}</p>` : "") +
       `<section class="gp-section"><table class="gp-table gp-facts"><tbody>` +
       `${facts}</tbody></table>` +
       renderProductPreview(productUrl, previewImage, text.productLink) +
@@ -723,7 +743,7 @@ const buildLead = ({fullName, range, variants, language}) => {
     return text.noWeightSentence(fullName);
   }
 
-  const weight = formatWeightRange(range);
+  const weight = formatWeightRange(range, language);
 
   if (!weight.includes("–")) {
     return text.weightSentence(fullName, weight);
