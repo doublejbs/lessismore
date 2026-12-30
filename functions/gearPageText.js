@@ -1,5 +1,6 @@
 import {readString} from "./groupInviteHtml.js";
 import {GearLanguage, hasHangul} from "./gearKeys.js";
+import {formatWeightRange} from "./gearProductName.js";
 
 // 장비 공개 페이지의 언어별 문구·카테고리·스펙 라벨(docs/gear/GearPagesSpec.md GP-1).
 
@@ -7,6 +8,9 @@ const {KOREAN, ENGLISH, JAPANESE} = GearLanguage;
 
 const MAX_SPEC_VALUE_LENGTH = 200;
 const MAX_SPEC_VALUES = 5;
+
+// `Durston Gear` 처럼 Gear 로 끝나는 브랜드에 Gear 를 겹쳐 쓰지 않는다(GP-15).
+const endsWithGear = (brand) => /(^|\s)gear$/i.test(brand);
 
 export const GEAR_TEXT = Object.freeze({
   [KOREAN]: {
@@ -45,6 +49,8 @@ export const GEAR_TEXT = Object.freeze({
     brandSentence: (brand, count) =>
       `useless 카탈로그에 있는 ${brand} 제품은 ${count}개입니다.`,
     brandLimited: (count) => `이 페이지에는 ${count}개만 보여요`,
+    categorySentence: (counts) =>
+      `카테고리별로는 ${counts.map(({label, count}) => `${label} ${count}개`).join(", ")}입니다.`,
     indexTitle: "브랜드별 백패킹 장비 무게",
     indexSentence: (brandCount, productCount) =>
       `useless 카탈로그에 있는 브랜드 ${brandCount}개, 제품 ${productCount}개의 무게와 스펙입니다.`,
@@ -88,13 +94,22 @@ export const GEAR_TEXT = Object.freeze({
       "Day trip" :
       `${nights} ${nights === 1 ? "night" : "nights"}`,
     related: (brand, category) => `More from ${brand}: ${category}`,
-    brandLink: (brand) => `All ${brand} gear`,
+    brandLink: (brand) => endsWithGear(brand) ?
+      `All ${brand} products` :
+      `All ${brand} gear`,
     installTitle: "Add up your pack weight in the app",
     installBody: "Add gear to a list in the useless app and it totals your pack weight for you.",
-    brandTitle: (brand) => `${brand} Gear Weights`,
+    brandTitle: (brand) => endsWithGear(brand) ?
+      `${brand} Weights` :
+      `${brand} Gear Weights`,
     brandSentence: (brand, count) =>
       `The useless app's catalog lists ${count} ${brand} ${count === 1 ? "product" : "products"}.`,
     brandLimited: (count) => `This page shows ${count} of them.`,
+    categorySentence: (counts) => {
+      const list = counts.map(({label, count}) => `${label.toLowerCase()}s: ${count}`).join(", ");
+
+      return `${list.charAt(0).toUpperCase()}${list.slice(1)}.`;
+    },
     indexTitle: "Backpacking Gear Weights by Brand",
     indexSentence: (brandCount, productCount) =>
       `Weights and specs for ${productCount} products from ${brandCount} brands in the useless app's catalog.`,
@@ -139,10 +154,12 @@ export const GEAR_TEXT = Object.freeze({
     brandLink: (brand) => `${brand}の製品をすべて見る`,
     installTitle: "アプリでザックの重量を計算",
     installBody: "uselessアプリでギアをリストに入れると、ザックの重量を自動で合計します。",
-    brandTitle: (brand) => `${brand} のギア重量一覧`,
+    brandTitle: (brand) => `${brand}のギア重量一覧`,
     brandSentence: (brand, count) =>
       `uselessのカタログには${brand}の製品が${count}件あります。`,
     brandLimited: (count) => `このページには${count}件を表示しています。`,
+    categorySentence: (counts) =>
+      `カテゴリー別では、${counts.map(({label, count}) => `${label}${count}件`).join("、")}です。`,
     indexTitle: "ブランド別 バックパッキングギアの重量",
     indexSentence: (brandCount, productCount) =>
       `uselessのカタログにある${brandCount}ブランド、${productCount}製品の重量とスペックです。`,
@@ -228,6 +245,7 @@ const MILLILITER = "ml";
 
 // 라벨은 [ko, en, ja]. en·ja 가 비어 있으면 그 언어에서는 표시하지 않는다(GP-1).
 // ko 라벨·단위는 .claude/skills/crawl-gear/specs-schema.js 와 같다(배포에 안 들어가 옮겨 적었다).
+// isWeight: 그램 값 — 영어에서는 온스를 함께 쓴다(GP-15).
 // allowsZero: 0 이 "정보 없음"이 아니라 실제 값인 키(온도).
 const SPEC_DEFINITIONS = [
   {key: "type", labels: ["종류"]},
@@ -243,7 +261,8 @@ const SPEC_DEFINITIONS = [
   {key: "shape", labels: ["형태", "Shape", "形状"]},
   {key: "fillMaterial", labels: ["충전재", "Fill", "中綿"]},
   {key: "fillPower", labels: ["필파워", "Fill power", "フィルパワー"], unit: "FP"},
-  {key: "fillWeight", labels: ["충전량", "Fill weight", "中綿量"], unit: "g"},
+  {key: "fillWeight", labels: ["충전량", "Fill weight", "中綿量"], unit: "g",
+    isWeight: true},
   {key: "comfortTemp", labels: ["편안 온도", "Comfort temperature", "快適温度"],
     unit: "°C", allowsZero: true},
   {key: "limitTemp", labels: ["한계 온도", "Limit temperature", "下限温度"],
@@ -345,22 +364,34 @@ const truncateValue = (text) => {
     `${codePoints.slice(0, MAX_SPEC_VALUE_LENGTH).join("")}…`;
 };
 
+const readSpecText = (value) =>
+  typeof value === "number" && Number.isFinite(value) ?
+    String(value) :
+    readString(value).replace(/\s+/g, " ");
+
+const isNumericText = (text) => /^-?\d+(\.\d+)?$/.test(text);
+
+const showsOunces = (definition, language) =>
+  Boolean(definition.isWeight) && language === ENGLISH;
+
 const formatSpecValue = (definition, value, language) => {
   if (typeof value === "boolean") {
     return value ? GEAR_TEXT[language].yes : GEAR_TEXT[language].no;
   }
 
-  const text = typeof value === "number" && Number.isFinite(value) ?
-    String(value) :
-    readString(value).replace(/\s+/g, " ");
+  const text = readSpecText(value);
 
   if (text.length === 0) {
     return "";
   }
 
-  if (/^-?\d+(\.\d+)?$/.test(text)) {
+  if (isNumericText(text)) {
     if (Number(text) === 0 && !definition.allowsZero) {
       return "";
+    }
+
+    if (showsOunces(definition, language) && Number(text) > 0) {
+      return formatWeightRange({min: Number(text), max: Number(text)}, language);
     }
 
     return `${text}${pickLabel(definition.units, language) || definition.unit || ""}`;
@@ -384,6 +415,19 @@ const formatSpecValue = (definition, value, language) => {
   return truncateValue(text);
 };
 
+// `15.9 oz` 와 `1 lb 1.6 oz` 는 글자로 견주면 차례가 뒤집힌다. 숫자가 아닌 값은 뒤에 둔다.
+const compareGrams = (a, b) => {
+  const textA = readSpecText(a);
+  const textB = readSpecText(b);
+
+  if (isNumericText(textA) && isNumericText(textB)) {
+    return Number(textA) - Number(textB);
+  }
+
+  return Number(isNumericText(textB)) - Number(isNumericText(textA)) ||
+    textA.localeCompare(textB, "en", {numeric: true});
+};
+
 // 변형들의 specs 를 합쳐 [{label, value}]. 변형마다 다르면 값을 나란히 적는다.
 export const buildSpecRows = (specsList, {category, groupKey, language}) => {
   const usedKeys = new Set();
@@ -403,11 +447,17 @@ export const buildSpecRows = (specsList, {category, groupKey, language}) => {
       return;
     }
 
-    const values = [...new Set(specsList
+    const rawValues = specsList
         .filter((specs) => specs && typeof specs === "object")
-        .map((specs) => formatSpecValue(definition, specs[definition.key], language))
-        .filter((value) => value.length > 0))]
-        .sort((a, b) => a.localeCompare(b, "en", {numeric: true}));
+        .map((specs) => specs[definition.key]);
+    const isGramOrder = showsOunces(definition, language);
+    const values = [...new Set((isGramOrder ? rawValues.sort(compareGrams) : rawValues)
+        .map((value) => formatSpecValue(definition, value, language))
+        .filter((value) => value.length > 0))];
+
+    if (!isGramOrder) {
+      values.sort((a, b) => a.localeCompare(b, "en", {numeric: true}));
+    }
 
     if (values.length > 0) {
       rows.push({label, value: values.slice(0, MAX_SPEC_VALUES).join(" / ")});

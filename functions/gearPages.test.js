@@ -10,6 +10,7 @@ import {
 import {createSnapshotBuilder} from "./gearCatalogSnapshot.js";
 import {
   GearLanguage,
+  JAPANESE_BRAND_LABELS,
   getBrandKey,
   getGearBrandPath,
   getGearPath,
@@ -126,6 +127,24 @@ const buildProduct = (gears, options = {}) => buildProductResponse({
   },
   catalog: options.catalog === undefined ? buildCatalog(toDocs(gears)) : options.catalog,
 });
+
+const readJsonLdBlocks = (html) =>
+  [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)]
+      .map((match) => JSON.parse(match[1]));
+
+const readLead = (html) => /<p class="gp-lead">([^<]*)<\/p>/.exec(html)[1];
+const readDescription = (html) => /<meta name="description" content="([^"]*)"/.exec(html)[1];
+const readTitle = (html) => /<title>([^<]*)<\/title>/.exec(html)[1];
+const readHeading = (html) => /<h1 class="gp-title">([^<]*)<\/h1>/.exec(html)[1];
+
+const buildBrand = (gears, {language = KOREAN, company = "nemo"} = {}) => buildBrandResponse({
+  template: TEMPLATE, language, company, catalog: buildCatalog(toDocs(gears)),
+}).html;
+
+// 무게마다 제품 하나. 이름이 달라 중복으로 묶이지 않는다.
+const makeProducts = (prefix, weights, overrides = {}) => weights.map((weight, index) =>
+  makeGear({groupId: `${prefix}${index}`, name: `${prefix} ${index}`, nameKorean: `${prefix} ${index}`,
+    nameJapanese: `ギア ${prefix}${index}`, weight, ...overrides}));
 
 // --- 경로 ---
 
@@ -254,15 +273,55 @@ test("영문 브랜드 병기: 제품 이름은 맨 앞 브랜드 뒤에 넣고 
 
 // --- 무게 ---
 
-test("무게 범위: 0·빈 값은 빼고, 같으면 하나만", () => {
-  const format = (weights) =>
-    formatWeightRange(getWeightRange(weights.map((weight) => ({weight}))));
+const formatWeights = (weights, language) =>
+  formatWeightRange(getWeightRange(weights.map((weight) => ({weight}))), language);
 
-  assert.equal(format([1180, 1180]), "1,180g");
-  assert.equal(format([460, "420", 0, ""]), "420–460g");
-  assert.equal(format([12.5]), "12.5g");
-  assert.equal(format([0, "", undefined]), "");
-  assert.equal(format([300, "1.2kg", 0.18]), "300g");
+test("무게 범위: 0·빈 값은 빼고, 같으면 하나만", () => {
+  [KOREAN, JAPANESE].forEach((language) => {
+    const format = (weights) => formatWeights(weights, language);
+
+    assert.equal(format([1180, 1180]), "1,180g");
+    assert.equal(format([460, "420", 0, ""]), "420–460g");
+    assert.equal(format([12.5]), "12.5g");
+    assert.equal(format([0, "", undefined]), "");
+    assert.equal(format([300, "1.2kg", 0.18]), "300g");
+  });
+});
+
+// 기대값은 1 oz = 28.349523125 g 으로 따로 계산했다.
+test("무게 표기: 영어는 파운드·온스 뒤에 그램을 괄호로 쓴다(GP-15)", () => {
+  const cases = [
+    [[544], "1 lb 3.2 oz (544 g)"],
+    [[1180, 1180], "2 lb 9.6 oz (1,180 g)"],
+    [[12.5], "0.4 oz (12.5 g)"],
+    // 15.94 oz 와 15.98 oz — 반올림해 16 oz 가 되면 1 lb 로 쓴다.
+    [[452], "15.9 oz (452 g)"],
+    [[453], "1 lb (453 g)"],
+    [[454], "1 lb (454 g)"],
+    [[1], "<0.1 oz (1 g)"],
+    [[2], "0.1 oz (2 g)"],
+    [[0, "", undefined], ""],
+  ];
+
+  cases.forEach(([weights, expected]) =>
+    assert.equal(formatWeights(weights, ENGLISH), expected));
+});
+
+test("무게 범위: 영어는 1 lb 를 넘는지, 온스가 같은지에 따라 쓴다(GP-15)", () => {
+  const cases = [
+    [[431, 450], "15.2–15.9 oz (431–450 g)"],
+    [[431, 506], "15.2 oz – 1 lb 1.8 oz (431–506 g)"],
+    [[450, 453], "15.9 oz – 1 lb (450–453 g)"],
+    [[1180, 1300], "2 lb 9.6 oz – 2 lb 13.9 oz (1,180–1,300 g)"],
+    [[100, 100.4], "3.5 oz (100–100.4 g)"],
+    [[453, 454], "1 lb (453–454 g)"],
+    [[1, 100], "<0.1–3.5 oz (1–100 g)"],
+    // 그램으로 같게 보이면 온스가 갈려도(3.45 oz 경계) 범위로 쓰지 않는다.
+    [[97.8, 97.81], "3.4 oz (97.8 g)"],
+  ];
+
+  cases.forEach(([weights, expected]) =>
+    assert.equal(formatWeights(weights, ENGLISH), expected));
 });
 
 test("무게: 숫자만으로 된 1 이상 값만 그램으로 읽는다", () => {
@@ -288,13 +347,13 @@ test("무게 범위 문장: 실제로 갈리는 것만 이유로 적는다", () 
   const light = makeGear({...base, weight: 100});
   const cases = [
     [{}, ["니모 로프의 무게는 100–200g입니다.",
-      "The NEMO Rope weighs 100–200g.", "ロープの重量は100–200gです。"]],
+      "The NEMO Rope weighs 3.5–7.1 oz (100–200 g).", "ロープの重量は100–200gです。"]],
     [{size: "L", sizeKorean: "L"}, ["무게는 사이즈에 따라 100–200g",
-      "100–200g, depending on size.", "重量は、サイズにより100–200gです。"]],
+      "3.5–7.1 oz (100–200 g), depending on size.", "重量は、サイズにより100–200gです。"]],
     [{color: "Blue", colorKorean: "파랑"}, ["무게는 색상에 따라 100–200g",
-      "100–200g, depending on color.", "重量は、カラーにより100–200gです。"]],
+      "3.5–7.1 oz (100–200 g), depending on color.", "重量は、カラーにより100–200gです。"]],
     [{color: "Blue", colorKorean: "파랑", size: "L", sizeKorean: "L"},
-      ["무게는 색상·사이즈에 따라 100–200g", "100–200g, depending on color and size.",
+      ["무게는 색상·사이즈에 따라 100–200g", "3.5–7.1 oz (100–200 g), depending on color and size.",
         "重量は、カラー・サイズにより100–200gです。"]],
   ];
 
@@ -419,12 +478,12 @@ test("제품 페이지: 제목·첫 문장·언어가 맞는다", () => {
 
   assert.match(english, /<html lang="en">/);
   assert.match(english, /<title>NEMO Hornet Osmo 2P Weight &amp; Specs \| useless<\/title>/);
-  assert.match(english, /The NEMO Hornet Osmo 2P weighs 1,180g\./);
+  assert.match(english, /The NEMO Hornet Osmo 2P weighs 2 lb 9\.6 oz \(1,180 g\)\./);
 
   const japanese = buildProduct([makeGear()], {language: JAPANESE}).html;
 
   assert.match(japanese, /<html lang="ja">/);
-  assert.match(japanese, /<title>NEMO ホーネット オズモ 2P の重量・スペック \| useless<\/title>/);
+  assert.match(japanese, /<title>ニーモ（NEMO）ホーネット オズモ 2P の重量・スペック \| useless<\/title>/);
 });
 
 test("제품 페이지: 영문 브랜드는 제목과 브랜드 행에만 병기한다", () => {
@@ -467,6 +526,58 @@ test("제품 페이지: 무게 범위와 변형 표, 무게 없음 문구", () =
   assert.match(html,
       /<td>S<\/td><td>420g<\/td>[\s\S]*<td>M<\/td><td>무게 정보 없음<\/td>[\s\S]*<td>L<\/td><td>460g<\/td>/);
   assert.match(buildProduct([makeGear({weight: ""})]).html, /무게 정보는 아직 없습니다/);
+});
+
+test("영어 제품 페이지: 무게를 쓰는 모든 자리에 파운드·온스와 그램이 함께 있다(GP-15)", () => {
+  const gears = [
+    makeGear({weight: 431, size: "S"}),
+    makeGear({weight: 506, size: "L"}),
+    makeGear({weight: 0, size: "M"}),
+    makeGear({groupId: "other", name: "Dagger", weight: 453}),
+    makeGear({groupId: "none", name: "Unknown", weight: 0}),
+  ];
+  const {html} = buildProductResponse({
+    template: TEMPLATE,
+    language: ENGLISH,
+    key: "nemo_hornet",
+    result: {documents: toDocs(gears.slice(0, 3)), ratings: [{ratingSum: 5, ratingCount: 1}],
+      trips: [], error: null},
+    catalog: buildCatalog(toDocs(gears)),
+  });
+  const range = "15.2 oz – 1 lb 1.8 oz (431–506 g)";
+  const rangeInTitle = "<span>15.2 oz –</span> <span>1 lb 1.8 oz</span> <span>(431–506 g)</span>";
+  const sentence = `The NEMO Hornet Osmo 2P weighs ${range}, depending on size.`;
+  const [product] = readJsonLdBlocks(html);
+
+  assert.equal(readLead(html), sentence);
+  assert.equal(readDescription(html), sentence);
+  assert.equal(product.description, sentence);
+  assert.deepEqual(product.weight,
+      {"@type": "QuantitativeValue", "unitCode": "GRM", "minValue": 431, "maxValue": 506});
+  assert.ok(html.includes(`<p class="gp-weight">${rangeInTitle}</p>`));
+  assert.ok(html.includes(`<th scope="row">Weight</th><td>${range}</td>`));
+  assert.ok(html.includes("<td>S</td><td>15.2 oz (431 g)</td>"));
+  assert.ok(html.includes("<td>M</td><td>No weight listed</td>"));
+  assert.ok(html.includes("<td>L</td><td>1 lb 1.8 oz (506 g)</td>"));
+  assert.ok(html.includes(`<span class="gp-row-meta">1 lb (453 g) · NEMO · Tent</span>`));
+  assert.ok(html.includes(`<span class="gp-row-meta">No weight listed · NEMO · Tent</span>`));
+  assert.doesNotMatch(html, /\d+g\b/);
+});
+
+test("영어 첫 문장: 온스가 같아도 그램이 갈리면 범위 문장, 0.1 oz 미만은 이스케이프한다(GP-15)", () => {
+  const readEnglishLead = (gears) => readLead(buildProduct(gears, {language: ENGLISH}).html);
+
+  assert.equal(
+      readEnglishLead([
+        makeGear({name: "Rope", weight: 100, size: "S"}),
+        makeGear({name: "Rope", weight: 100.4, size: "L"}),
+      ]),
+      "The NEMO Rope weighs 3.5 oz (100–100.4 g), depending on size.",
+  );
+  assert.equal(readEnglishLead([makeGear({name: "Clip", weight: 1})]),
+      "The NEMO Clip weighs &lt;0.1 oz (1 g).");
+  assert.equal(readEnglishLead([makeGear({name: "Clip", weight: 0})]),
+      "The weight of the NEMO Clip is not listed yet.");
 });
 
 test("출력 금지: 이미지·쿠팡·사용자 필드가 어느 언어에도 없다", () => {
@@ -512,11 +623,12 @@ test("이스케이프: 본문·메타·JSON-LD 가 깨지지 않는다", () => {
 
 test("구조화 데이터: 별점이 있을 때만 Product, 없으면 ItemPage — 별점은 집계가 있을 때만, 가격 없음", () => {
   const readJsonLd = (html) => {
-    const scripts = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+    const blocks = readJsonLdBlocks(html);
 
-    assert.equal(scripts.length, 1);
+    assert.equal(blocks.length, 2);
+    assert.equal(blocks[1]["@type"], "BreadcrumbList");
 
-    return JSON.parse(scripts[0][1]);
+    return blocks[0];
   };
   const gears = [makeGear(), makeGear({weight: 1300})];
   const plain = readJsonLd(buildProduct(gears).html);
@@ -566,6 +678,21 @@ test("스펙: 아는 라벨만, 한국어 값은 다른 언어에 싣지 않는�
           {category: "sleeping_bag", groupKey: "sleeping_bag", language: JAPANESE}),
       [{label: "中綿", value: "ダウン"}, {label: "下限温度", value: "-5°C / 0°C"}],
   );
+});
+
+test("스펙: 충전량은 영어만 온스를 함께 쓰고 그램 차례로 나열한다(GP-15)", () => {
+  const build = (weights, language) => buildSpecRows(
+      weights.map((fillWeight) => ({fillWeight})),
+      {category: "sleeping_bag", groupKey: "sleeping_bag", language},
+  ).map(({value}) => value);
+
+  assert.deepEqual(build([500, "450", 1000, 500, 0], ENGLISH),
+      ["15.9 oz (450 g) / 1 lb 1.6 oz (500 g) / 2 lb 3.3 oz (1,000 g)"]);
+  assert.deepEqual(build([500, "450", 1000, 500, 0], KOREAN), ["450g / 500g / 1000g"]);
+  assert.deepEqual(build([500, "450", 1000, 500, 0], JAPANESE), ["450g / 500g / 1000g"]);
+  assert.deepEqual(build(["Approx. 500g", 300], ENGLISH),
+      ["10.6 oz (300 g) / Approx. 500g"]);
+  assert.deepEqual(build([0], ENGLISH), []);
 });
 
 test("관련 제품: 같은 카테고리 그룹에서 이 제품 다음 키부터 돌려 가며 12개", () => {
@@ -706,7 +833,7 @@ test("브랜드 페이지: 카테고리별 목록, 없는 브랜드 404, 요약 
   const html = buildBrandResponse({...base, catalog: many}).html;
 
   assert.equal((html.match(/<li>/g) || []).length, 500);
-  assert.match(html, /510개입니다\. 이 페이지에는 500개만 보여요/);
+  assert.match(html, /510개입니다\. 카테고리별로는 텐트 510개입니다\. 이 페이지에는 500개만 보여요/);
 });
 
 test("브랜드: 대소문자·공백만 다른 표기를 한 페이지로 모은다", () => {
@@ -769,6 +896,28 @@ test("브랜드: 카탈로그 오타를 합치고 영문 표기는 바른 철자
   assert.doesNotMatch(build(ENGLISH), /westen/i);
 });
 
+test("영어 브랜드 제목·링크: Gear 로 끝나는 브랜드에 Gear 를 겹쳐 쓰지 않는다(GP-15)", () => {
+  const text = GEAR_TEXT[ENGLISH];
+
+  assert.equal(text.brandTitle("Durston Gear"), "Durston Gear Weights");
+  assert.equal(text.brandTitle("Hyperlite Mountain Gear"), "Hyperlite Mountain Gear Weights");
+  assert.equal(text.brandTitle("Zpacks"), "Zpacks Gear Weights");
+  assert.equal(text.brandTitle("Topgear"), "Topgear Gear Weights");
+  assert.equal(text.brandLink("Durston Gear"), "All Durston Gear products");
+  assert.equal(text.brandLink("Zpacks"), "All Zpacks gear");
+
+  const gears = [makeGear({company: "durston-gear", companyKorean: "", name: "X-Mid 1"})];
+  const brandPage = buildBrand(gears, {language: ENGLISH, company: "durston-gear"});
+  const productPage = buildProduct(gears, {language: ENGLISH}).html;
+
+  assert.equal(readTitle(brandPage), "Durston Gear Weights | useless");
+  assert.equal(readHeading(brandPage), "Durston Gear Weights");
+  assert.equal(readJsonLdBlocks(brandPage)[0].name, "Durston Gear Weights");
+  assert.match(brandPage, /<span class="gp-row-meta">2 lb 9\.6 oz \(1,180 g\) · Durston Gear · Tent/);
+  assert.match(productPage, />All Durston Gear products<\/a>/);
+  assert.doesNotMatch(brandPage + productPage, /gear gear/i);
+});
+
 test("시험용 문서(브랜드·이름이 test)는 페이지·목록·사이트맵에 없다", () => {
   const gears = [
     makeGear({company: "Test", groupId: "t1"}),
@@ -780,6 +929,212 @@ test("시험용 문서(브랜드·이름이 test)는 페이지·목록·사이�
   assert.deepEqual(buildCatalog(toDocs(gears)).products, []);
   assert.deepEqual(buildCatalog(toDocs(gears)).brands, []);
   assert.equal(buildProduct([makeGear({name: "Test Pilot Pack"})]).status, 200);
+});
+
+test("일본어 브랜드 표기: 표에 있는 브랜드만 전각 괄호로 병기한다(GP-12)", () => {
+  const label = (company, language = JAPANESE) =>
+    getBrandLabel({company, companyKorean: "가나"}, language);
+
+  assert.equal(label("montbell"), "モンベル（Montbell）");
+  assert.equal(label("Snow Peak"), "スノーピーク（Snow Peak）");
+  assert.equal(label("yamatomichi"), "山と道（Yamatomichi）");
+  assert.equal(label("hmg"), "ハイパーライトマウンテンギア（Hyperlite Mountain Gear）");
+  assert.equal(label("SEALSON"), "SEALSON");
+  assert.equal(label("montbell", KOREAN), "가나(Montbell)");
+  assert.equal(label("montbell", ENGLISH), "Montbell");
+  assert.equal(JAPANESE_BRAND_LABELS.size, 43);
+  // 표의 키는 모두 정규 키다 — 아니면 찾지 못한다.
+  [...JAPANESE_BRAND_LABELS.keys()].forEach((key) => assert.equal(getBrandKey(key), key));
+  // 공유 배낭 화면도 쓰는 표기는 그대로다.
+  assert.equal(getDisplayBrand({company: "montbell"}, JAPANESE), "Montbell");
+});
+
+test("일본어 제품 페이지: 제목·브랜드 행은 병기, H1·첫 문단·구조화 데이터는 일본어만(GP-12)", () => {
+  const read = (overrides) => {
+    const {html} = buildProduct([makeGear({company: "snowpeak", ...overrides})], {language: JAPANESE});
+
+    return {html, title: readTitle(html).replace(" の重量・スペック | useless", ""),
+      heading: readHeading(html)};
+  };
+  const {html, title, heading} = read({nameJapanese: "アメニティドーム"});
+
+  assert.equal(title, "スノーピーク（Snow Peak）アメニティドーム");
+  assert.ok(html.includes(`<meta property="og:title" content="${title} `));
+  assert.ok(html.includes(`<a href="/ja/gear/brand/snowpeak">スノーピーク（Snow Peak）</a></td>`));
+  assert.equal(heading, "スノーピーク アメニティドーム");
+  assert.equal(readLead(html), "スノーピーク アメニティドームの重量は1,180gです。");
+  assert.equal(html.slice(html.indexOf("<body")).split("Snow Peak").length - 1, 1);
+  assert.doesNotMatch(JSON.stringify(readJsonLdBlocks(html)), /Snow Peak/);
+
+  // 이름이 브랜드로 시작하면 두 번 쓰지 않는다. 앞의 영문은 일본어 표기로 바꾼다.
+  [
+    ["Snow Peak Tool Box", "スノーピーク Tool Box", "スノーピーク（Snow Peak）Tool Box"],
+    ["SnowPeak Tool Box", "スノーピーク Tool Box", "スノーピーク（Snow Peak）Tool Box"],
+    ["スノーピーク トートバック", "スノーピーク トートバック", "スノーピーク（Snow Peak）トートバック"],
+    ["スノーピークコット", "スノーピークコット", "スノーピーク（Snow Peak）コット"],
+    ["Snow Peaks Tool", "スノーピーク Snow Peaks Tool", "スノーピーク（Snow Peak）Snow Peaks Tool"],
+    ["コット Snow Peak 限定", "スノーピーク コット Snow Peak 限定", "スノーピーク コット Snow Peak 限定"],
+  ].forEach(([nameJapanese, expectedHeading, expectedTitle]) => {
+    const page = read({nameJapanese});
+
+    assert.equal(page.heading, expectedHeading);
+    assert.equal(page.title, expectedTitle);
+  });
+});
+
+test("일본어 브랜드 페이지·목록: 병기 자리와 정렬(GP-12)", () => {
+  const gears = [
+    makeGear({groupId: "a", company: "montbell", nameJapanese: "ステラリッジ"}),
+    makeGear({groupId: "b", company: "montbell", nameJapanese: "", name: "Montbell Pad"}),
+    makeGear({groupId: "c", company: "arcteryx"}),
+    makeGear({groupId: "d", company: "zzz"}),
+  ];
+  const html = buildBrand(gears, {language: JAPANESE, company: "montbell"});
+
+  assert.equal(readTitle(html), "モンベル（Montbell）のギア重量一覧 | useless");
+  assert.equal(readHeading(html), "モンベル（Montbell）のギア重量一覧");
+  assert.equal(readLead(html),
+      "uselessのカタログにはモンベル（Montbell）の製品が2件あります。 カテゴリー別では、テント2件です。");
+  assert.equal(readDescription(html), readLead(html));
+  assert.match(html, /<span class="gp-name">ステラリッジ<\/span><span class="gp-row-meta">1,180g · モンベル · テント/);
+  assert.match(html, /<span class="gp-name">モンベル Pad<\/span>/);
+  assert.doesNotMatch(JSON.stringify(readJsonLdBlocks(html)), /Montbell/);
+
+  const index = buildIndexResponse({
+    template: TEMPLATE, language: JAPANESE, catalog: buildCatalog(toDocs(gears)),
+  }).html;
+
+  assert.deepEqual([...index.matchAll(/<span class="gp-name">([^<]*)</g)].map((match) => match[1]),
+      ["Zzz", "アークテリクス（Arc&#39;teryx）", "モンベル（Montbell）"]);
+});
+
+test("브랜드 첫 문단: 텐트·침낭·배낭·매트 차례로 카테고리별 제품 수를 적는다(GP-13)", () => {
+  const tents = makeProducts("Tent", [1000, 1100, 1490]);
+  const gears = [
+    ...makeProducts("Towel", [100, 200], {category: "towel"}),
+    ...makeProducts("Mat", [300], {category: "mat"}),
+    // 같은 그룹이지만 텐트·배낭·매트가 아닌 것은 세지 않는다.
+    ...makeProducts("Tarp", [250], {category: "tarp"}),
+    ...makeProducts("Pouch", [30, 40], {category: "pouch"}),
+    ...makeProducts("Pillow", [60], {category: "pillow"}),
+    ...makeProducts("Pack", [500, 600], {category: "backpack"}),
+    ...makeProducts("Bag", [700, 800], {category: "sleeping_bag"}),
+    ...tents,
+    // 무게를 모르는 제품도 제품이다.
+    makeGear({groupId: "none", name: "No Weight", weight: 0}),
+  ];
+  const lead = (list, language) => {
+    const html = buildBrand(list, {language});
+    const text = readLead(html);
+
+    assert.equal(readDescription(html), text);
+    // 무게 통계는 쓰지 않는다.
+    assert.doesNotMatch(html, /중앙값|평균|median|average|中央値|平均|<table/i);
+
+    return text;
+  };
+
+  assert.equal(lead(gears, JAPANESE),
+      "uselessのカタログにはニーモ（NEMO）の製品が15件あります。 " +
+      "カテゴリー別では、テント4件、寝袋2件、バックパック2件、マット1件です。");
+  assert.equal(lead(gears, KOREAN),
+      "useless 카탈로그에 있는 니모(NEMO) 제품은 15개입니다. " +
+      "카테고리별로는 텐트 4개, 침낭 2개, 배낭 2개, 매트 1개입니다.");
+  assert.equal(lead(gears, ENGLISH),
+      "The useless app&#39;s catalog lists 15 NEMO products. " +
+      "Tents: 4, sleeping bags: 2, backpacks: 2, sleeping pads: 1.");
+  // 없는 그룹은 빼고, 넷 다 없으면 문장을 붙이지 않는다.
+  assert.match(lead(tents, KOREAN), /카테고리별로는 텐트 3개입니다\.$/);
+  assert.equal(lead(makeProducts("Cup", [100, 200], {category: "cup"}), KOREAN),
+      "useless 카탈로그에 있는 니모(NEMO) 제품은 2개입니다.");
+});
+
+test("브랜드 나열: 카테고리 순서로 모은 뒤 500개를 자르고, 수는 전체에서 센다(GP-13)", () => {
+  const html = buildBrand([
+    ...makeProducts("A", Array.from({length: 510}, () => 300), {category: "mat"}),
+    ...makeProducts("Z", [1000, 1100, 1200, 1300, 1400]),
+  ]);
+  const names = [...html.matchAll(/<span class="gp-name">([^<]*)</g)].map((match) => match[1]);
+
+  assert.equal(names.length, 500);
+  assert.deepEqual(names.slice(0, 6), ["Z 0", "Z 1", "Z 2", "Z 3", "Z 4", "A 0"]);
+  assert.match(html,
+      /515개입니다\. 카테고리별로는 텐트 5개, 매트 510개입니다\. 이 페이지에는 500개만 보여요</);
+  // 메타 설명에는 화면 안내를 넣지 않는다.
+  assert.match(readDescription(html), /매트 510개입니다\.$/);
+});
+
+test("구조화 데이터: 브랜드 페이지의 ItemList 는 색인 대상만 50개까지(GP-13)", () => {
+  const gears = [
+    makeGear({groupId: "ko-only", name: "호넷", nameKorean: "가 호넷", nameJapanese: ""}),
+    makeGear({groupId: "none", name: "No Weight", weight: 0}),
+    ...makeProducts("T", Array.from({length: 55}, (_value, index) => 1000 + index)),
+  ];
+  const catalog = buildCatalog(toDocs(gears));
+  const indexable = new Set(listGearSitemapPaths(catalog).map((path) => `${WEB}${path}`));
+
+  [[KOREAN, ""], [ENGLISH, "/en"], [JAPANESE, "/ja"]].forEach(([language, prefix]) => {
+    const [page, crumbs, ...rest] = readJsonLdBlocks(buildBrandResponse(
+        {template: TEMPLATE, language, company: "nemo", catalog}).html);
+    const items = page.mainEntity.itemListElement;
+    const url = `${WEB}${prefix}/gear/brand/nemo`;
+
+    assert.deepEqual(rest, []);
+    assert.equal(page["@type"], "CollectionPage");
+    assert.equal(page.url, url);
+    assert.ok(page.name.length > 0 && page.description.length > 0);
+    assert.equal(page.mainEntity["@type"], "ItemList");
+    assert.equal(items.length, 50);
+    assert.deepEqual(items.map(({position}) => position),
+        Array.from({length: 50}, (_value, index) => index + 1));
+    items.forEach((item) => assert.ok(indexable.has(item.url), item.url));
+    assert.equal(items.some((item) => item.url.endsWith("/ko-only")), language === KOREAN);
+    assert.equal(crumbs["@type"], "BreadcrumbList");
+    assert.deepEqual(crumbs.itemListElement.map(({position, name, item}) => [position, name, item]), [
+      [1, GEAR_TEXT[language].allBrands, `${WEB}${prefix}/gear`],
+      [2, {ko: "니모", en: "NEMO", ja: "ニーモ"}[language], url],
+    ]);
+  });
+
+  // 색인 대상이 없으면 빈 목록을 내지 않는다.
+  const [page] = readJsonLdBlocks(buildBrand([makeGear({nameJapanese: ""})], {language: JAPANESE}));
+
+  assert.equal(page.mainEntity, undefined);
+});
+
+test("구조화 데이터: 제품의 이동 경로와 브랜드 목록(GP-13)", () => {
+  const readCrumbs = (overrides, language) =>
+    readJsonLdBlocks(buildProduct([makeGear(overrides)], {language}).html)[1].itemListElement
+        .map(({position, name, item}) => [position, name, item]);
+
+  assert.deepEqual(readCrumbs({}, JAPANESE), [
+    [1, "すべてのブランド", `${WEB}/ja/gear`],
+    [2, "ニーモ", `${WEB}/ja/gear/brand/nemo`],
+    [3, "ニーモ ホーネット オズモ 2P", `${WEB}/ja/gear/nemo_hornet`],
+  ]);
+  assert.deepEqual(readCrumbs({company: "", companyKorean: ""}), [
+    [1, "모든 브랜드", `${WEB}/gear`],
+    [2, "호넷 오스모 2P", `${WEB}/gear/nemo_hornet`],
+  ]);
+
+  const catalog = buildCatalog(toDocs([
+    makeGear(), makeGear({groupId: "m", company: "msr", nameJapanese: ""}),
+    makeGear({groupId: "z", company: "zzz", weight: 0}),
+  ]));
+  const readList = (language) => {
+    const [page, ...rest] = readJsonLdBlocks(
+        buildIndexResponse({template: TEMPLATE, language, catalog}).html);
+
+    assert.deepEqual(rest, []);
+    assert.equal(page["@type"], "CollectionPage");
+
+    return page.mainEntity.itemListElement.map(({name, url}) => [name, url]);
+  };
+
+  assert.deepEqual(readList(ENGLISH), [
+    ["MSR", `${WEB}/en/gear/brand/msr`], ["NEMO", `${WEB}/en/gear/brand/nemo`],
+  ]);
+  assert.deepEqual(readList(JAPANESE), [["ニーモ", `${WEB}/ja/gear/brand/nemo`]]);
 });
 
 test("브랜드 페이지·목록: 한국어 이름에 영문을 병기하고 제품 행과 정렬은 그대로 둔다", () => {
@@ -1128,7 +1483,7 @@ test("제품 페이지: 공개 여행 섹션(한·영·일, 이스케이프, 실
   });
 
   assert.match(en.html, /Public trips with this gear/);
-  assert.match(en.html, /5,400g · 1 night · 세석평전/);
+  assert.match(en.html, /11 lb 14 oz \(5,400 g\) · 1 night · 세석평전/);
 
   const ja = buildProduct(gears, {
     language: GearLanguage.JAPANESE,

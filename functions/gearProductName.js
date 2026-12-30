@@ -1,7 +1,9 @@
+import {formatOunces} from "./bagSharePageText.js";
 import {readString} from "./groupInviteHtml.js";
 import {
   BRAND_LABELS,
   GearLanguage,
+  JAPANESE_BRAND_LABELS,
   getBrandKey,
   hasHangul,
   readGearWeight,
@@ -62,6 +64,15 @@ export const getDisplayBrand = (gear, language) => {
     companyKorean || company :
     company || companyKorean;
 };
+
+const getJapaneseBrand = (gear, language) =>
+  (language === GearLanguage.JAPANESE &&
+    JAPANESE_BRAND_LABELS.get(getBrandKey(gear.company))) || "";
+
+// 장비 페이지의 브랜드 표기 — 일본어는 표에 있으면 일본어 표기를 쓴다(GP-12).
+// getDisplayBrand 는 공유 배낭 화면(bagSharePages)도 쓰므로 그대로 둔다.
+export const getPageBrand = (gear, language) =>
+  getJapaneseBrand(gear, language) || getDisplayBrand(gear, language);
 
 export const getColorCandidates = (gear, language) =>
   language === GearLanguage.KOREAN ?
@@ -129,7 +140,10 @@ export const getProductName = (variants, language) => {
       .reduce((best, entry) => (entry[1] > best[1] ? entry : best), ["", 0])[0];
 };
 
+const JAPANESE_LABELS = new Set(JAPANESE_BRAND_LABELS.values());
+
 // `{브랜드} {이름}`. 이름이 이미 브랜드로 시작하면 이름만.
+// 일본어 표기는 띄어 쓰지 않은 이름(`スノーピークコット`)도 브랜드로 시작하는 것으로 본다.
 export const joinBrandName = (brand, name) => {
   if (!brand || !name) {
     return brand || name;
@@ -138,26 +152,44 @@ export const joinBrandName = (brand, name) => {
   const lowerName = name.toLowerCase();
   const lowerBrand = brand.toLowerCase();
 
+  if (JAPANESE_LABELS.has(brand) && name.startsWith(brand)) {
+    return name;
+  }
+
   return lowerName === lowerBrand || lowerName.startsWith(`${lowerBrand} `) ?
     name :
     `${brand} ${name}`;
 };
 
 // 대소문자·공백은 무시하되 라틴 단어의 일부(`Onyx` 안의 `On`)는 브랜드로 보지 않는다.
-const includesBrand = (text, brand) => {
+const buildBrandPattern = (brand, prefix) => {
   const letters = [...brand.replace(/\s+/g, "")]
       .map((letter) => letter.replace(/[\\^$.*+?()[\]{}|/]/, "\\$&"));
 
-  return new RegExp(
-      `(?<![\\p{Script=Latin}\\d])${letters.join("\\s*")}(?![\\p{Script=Latin}\\d])`, "iu",
-  ).test(text);
+  return new RegExp(`${prefix}${letters.join("\\s*")}(?![\\p{Script=Latin}\\d])`, "iu");
+};
+
+const includesBrand = (text, brand) =>
+  buildBrandPattern(brand, "(?<![\\p{Script=Latin}\\d])").test(text);
+
+// 일본어 페이지의 제품 이름 — 앞에 붙은 영문 브랜드를 일본어 표기로 바꾼다(GP-12).
+export const getPageProductName = (gear, name, language) => {
+  const japanese = getJapaneseBrand(gear, language);
+
+  return japanese ?
+    name.replace(buildBrandPattern(formatBrandName(readString(gear.company)), "^"), japanese) :
+    name;
 };
 
 // 한국어 페이지의 브랜드 표기 `씰슨(SEALSON)` — 한국에서도 브랜드를 영어로 검색한다(GP-1).
-// 병기할 것이 없으면 getDisplayBrand 와 같다.
+// 일본어 페이지는 표에 있는 브랜드만 `モンベル（Montbell）`(GP-12). 병기할 것이 없으면 getPageBrand 와 같다.
 export const getBrandLabel = (gear, language) => {
-  const brand = getDisplayBrand(gear, language);
+  const brand = getPageBrand(gear, language);
   const english = formatBrandName(readString(gear.company));
+
+  if (getJapaneseBrand(gear, language)) {
+    return `${brand}（${english}）`;
+  }
 
   if (language !== GearLanguage.KOREAN || !hasHangul(brand) ||
       !english || hasHangul(english) || includesBrand(brand, english)) {
@@ -169,15 +201,20 @@ export const getBrandLabel = (gear, language) => {
 
 // 제품 페이지 제목의 이름 — joinBrandName 결과에서 맨 앞 브랜드만 병기 표기로 바꾼다.
 export const getLabeledProductName = (gear, name, language) => {
-  const brand = getDisplayBrand(gear, language);
-  const fullName = joinBrandName(brand, name);
+  const brand = getPageBrand(gear, language);
+  const pageName = getPageProductName(gear, name, language);
+  const fullName = joinBrandName(brand, pageName);
   const english = formatBrandName(readString(gear.company));
 
-  if (!english || includesBrand(name, english)) {
+  if (!english || includesBrand(pageName, english)) {
     return fullName;
   }
 
-  return `${getBrandLabel(gear, language)}${fullName.slice(brand.length)}`;
+  const label = getBrandLabel(gear, language);
+  const rest = fullName.slice(brand.length);
+
+  // 전각 괄호는 자체 여백이 있어 빈칸을 더하지 않는다(GP-12).
+  return label.endsWith("）") ? `${label}${rest.trimStart()}` : `${label}${rest}`;
 };
 
 // --- 무게 ---
@@ -201,8 +238,23 @@ export const getWeightRange = (variants) => {
   return {min: Math.min(...weights), max: Math.max(...weights)};
 };
 
-// `1,180g` · `420–460g` · 모르면 "".
-export const formatWeightRange = (range) => {
+// `15.2–15.9 oz` · 한쪽이라도 1 lb 이상이면 `15.2 oz – 1 lb 1.8 oz` · 반올림해 같으면 하나만.
+const formatOunceRange = ({min, max}) => {
+  const minOunces = formatOunces(min);
+  const maxOunces = formatOunces(max);
+
+  if (minOunces === maxOunces) {
+    return minOunces;
+  }
+
+  return maxOunces.includes("lb") ?
+    `${minOunces} – ${maxOunces}` :
+    `${minOunces.replace(/ oz$/, "")}–${maxOunces}`;
+};
+
+// `1,180g` · `420–460g` · 모르면 "". 영어는 `15.2–15.9 oz (431–450 g)`(GP-15).
+// "–" 는 그램 값이 갈릴 때만 들어간다 — 첫 문장이 이것으로 범위를 가린다.
+export const formatWeightRange = (range, language) => {
   if (!range) {
     return "";
   }
@@ -210,5 +262,13 @@ export const formatWeightRange = (range) => {
   const min = formatNumber(range.min);
   const max = formatNumber(range.max);
 
-  return min === max ? `${min}g` : `${min}–${max}g`;
+  const grams = min === max ? min : `${min}–${max}`;
+
+  if (language !== GearLanguage.ENGLISH) {
+    return `${grams}g`;
+  }
+
+  const ounces = min === max ? formatOunces(range.min) : formatOunceRange(range);
+
+  return `${ounces} (${grams} g)`;
 };
