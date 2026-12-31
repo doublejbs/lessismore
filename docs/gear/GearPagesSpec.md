@@ -103,7 +103,7 @@
 - `index.html`: `<html lang="ko">`(지금 `kr`), 제목·메타 설명, Open Graph,
   canonical·`hreflang`(ko·en·ja — 다른 경로도 이 파일을 받으므로 태그 대신 `firebase.json`의 `/` 전용 `Link` 헤더),
   `home-only` 주석으로 감싼 구조화 데이터(서버 함수는 템플릿으로 쓸 때 지운다, `SoftwareApplication` + `Organization`: 이름 useless, iOS·Android, 스토어 주소).
-- 정적 소개 페이지 `/en/`, `/ja/`: 앱이 무엇인지, 기능, 스토어 링크. 첫 문장에 앱 이름·무엇인지·기종.
+- 정적 소개 페이지 `/en/`, `/ja/`: 앱이 무엇인지, 기능과 앱 화면([OverseasIntroSpec.md](../landing/OverseasIntroSpec.md)), 스토어 링크. 첫 문장에 앱 이름·무엇인지·기종.
 - 문구 규칙: 효과를 보장하지 않는다, 가격 숫자를 쓰지 않는다, 다른 앱을 깎아내리지 않는다, 평점·사용자 수를 지어내지 않는다.
 
 ### GP-7 AI 답변 대응 (GEO)
@@ -241,6 +241,7 @@
 ### GP-14 AI 답변용 목록 보강
 
 - `/llms.txt`에 일본 브랜드 페이지 목록(일본어 페이지, 실제로 200인 것만)과 `/ja/gear-weight/`의 핵심 수치를 더한다. 수치는 그 페이지에 있는 값만 쓴다.
+  영어 무게 안내 `/en/gear-weight/`([UsGearWeightSpec.md](../landing/UsGearWeightSpec.md))의 핵심 수치도 같은 규칙으로 더한다.
 - 홈 세 페이지의 `Organization`에 공식 인스타그램(`https://www.instagram.com/useless.hiker/`)을 `sameAs`로 더한다.
 - `/ja/`·`/ja/gear-weight/`에서 일본 브랜드 페이지로 링크한다(실제로 200인 것만).
   내일 요약(GP-8, 매일 04:30) 뒤에 생기는 브랜드(isuka·nanga·arai-tent·finetrack·primus·mammut)는 200을 확인한 뒤 넣는다.

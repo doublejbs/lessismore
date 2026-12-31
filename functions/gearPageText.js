@@ -68,6 +68,9 @@ export const GEAR_TEXT = Object.freeze({
     siteIntro: "useless is an app for managing backpacking gear and planning trips.",
     lighterPackPath: "/en/lighterpack-alternative/",
     lighterPackLabel: "Import a LighterPack list",
+    // 무게 안내 페이지는 영어·일본어에만 있다. 서로 번역본이 아니다.
+    gearWeightPath: "/en/gear-weight/",
+    gearWeightLabel: "Backpacking gear weights",
     productTitle: (fullName) => `${fullName} Weight & Specs`,
     weightSentence: (fullName, weight) => `The ${fullName} weighs ${weight}.`,
     rangeSentence: (fullName, weight, attributes) => attributes.length > 0 ?
@@ -127,7 +130,7 @@ export const GEAR_TEXT = Object.freeze({
     siteIntro: "uselessは、バックパッキングのギアを管理して旅の準備ができるアプリです。",
     lighterPackPath: "/ja/lighterpack-alternative/",
     lighterPackLabel: "LighterPackのリストを取り込む",
-    // 일본어에만 있는 페이지라 다른 언어에는 두지 않는다.
+    // 무게 안내 페이지는 영어·일본어에만 있다. 서로 번역본이 아니다.
     gearWeightPath: "/ja/gear-weight/",
     gearWeightLabel: "テント泊装備の重量一覧",
     productTitle: (fullName) => `${fullName} の重量・スペック`,

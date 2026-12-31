@@ -518,10 +518,10 @@ test("사이트맵: 색인 0건이면 /와 정적 페이지만", () => {
 
   assert.match(xml, /^<\?xml version="1.0" encoding="UTF-8"\?>/);
   assert.match(xml, /<loc>https:\/\/lessismore-7e070.web.app\/<\/loc>/);
-  assert.equal((xml.match(/<url>/g) || []).length, 10);
+  assert.equal((xml.match(/<url>/g) || []).length, 11);
   ["/en/", "/ja/", "/faq/", "/en/faq/", "/ja/faq/", "/lighterpack-alternative/",
     "/en/lighterpack-alternative/", "/ja/lighterpack-alternative/",
-    "/ja/gear-weight/"].forEach((path) => {
+    "/en/gear-weight/", "/ja/gear-weight/"].forEach((path) => {
     assert.ok(xml.includes(`<loc>https://lessismore-7e070.web.app${path}</loc>`), path);
   });
 });
@@ -558,7 +558,7 @@ test("사이트맵: 목록·지역·상세와 lastmod", () => {
   ];
   const xml = buildSitemapXml(indexable);
 
-  assert.equal((xml.match(/<url>/g) || []).length, 15);
+  assert.equal((xml.match(/<url>/g) || []).length, 16);
   assert.match(xml, /<loc>https:\/\/lessismore-7e070.web.app\/camp-spots<\/loc>/);
   assert.match(xml, /\/camp-spots\/%EA%B0%95%EC%9B%90<\/loc>/);
   assert.match(xml, /\/camp-spots\/%EC%A0%84%EB%82%A8%EA%B4%91%EC%A3%BC<\/loc>/);
@@ -622,7 +622,7 @@ test("사이트맵 응답: 읽기 실패면 /와 정적 페이지만 + 60초 캐
 
   assert.equal(failed.status, 200);
   assert.equal(failed.cacheControl, ERROR_CACHE);
-  assert.equal((failed.xml.match(/<url>/g) || []).length, 10);
+  assert.equal((failed.xml.match(/<url>/g) || []).length, 11);
 
   assert.equal(
       buildSitemapResponse([]).cacheControl,

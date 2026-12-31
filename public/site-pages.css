@@ -208,7 +208,7 @@ footer {
   }
 }
 
-/* 장비 무게 안내(/ja/gear-weight/)의 표와 앱 화면. */
+/* 장비 무게 안내(/en/gear-weight/, /ja/gear-weight/)의 표와 앱 화면. */
 .table-title {
   margin-top: 24px;
 }
@@ -252,7 +252,7 @@ footer {
   font-size: 12px;
 }
 
-.weights .nowrap {
+.nowrap {
   white-space: nowrap;
 }
 
@@ -270,6 +270,11 @@ footer {
 .weights td.weight,
 .weights td .weight {
   font-weight: 600;
+}
+
+/* 영어 페이지: 파운드·온스 아래의 그램. */
+.weights .weight small {
+  font-weight: 400;
 }
 
 .weights-example tfoot th,
@@ -312,5 +317,71 @@ footer {
 @media (max-width: 359px) {
   .weights {
     word-break: normal;
+  }
+}
+
+/* 영어·일본어 소개(/en/, /ja/)의 앱 화면이 있는 기능. 휴대폰은 글 아래에 화면을 둔다. */
+.screen-feature {
+  display: grid;
+  gap: 24px;
+  padding: 32px 0;
+}
+
+.screen-feature:first-child {
+  padding-top: 8px;
+}
+
+.screen-feature + .screen-feature,
+.screen-features + .features {
+  border-top: 1px solid #ededed;
+}
+
+.screen-features + .features {
+  padding-top: 12px;
+}
+
+.screen-feature h3 {
+  font-size: 18px;
+  line-height: 1.4;
+  letter-spacing: -0.2px;
+}
+
+.screen-feature p {
+  margin-top: 4px;
+  color: #555555;
+}
+
+.app-screen {
+  display: block;
+  width: min(72vw, 300px);
+  height: auto;
+  border: 1px solid #ededed;
+  border-radius: 28px;
+  justify-self: center;
+}
+
+.stores-closing {
+  margin-top: 32px;
+  padding-top: 32px;
+  border-top: 1px solid #ededed;
+}
+
+@media (min-width: 768px) {
+  .screen-feature {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 40px;
+    padding: 40px 0;
+  }
+
+  /* 화면을 본문 가장자리에 맞춘다. */
+  .app-screen {
+    justify-self: end;
+  }
+
+  /* 읽는 순서는 글 → 화면 그대로 두고 보이는 자리만 번갈아 바꾼다. */
+  .screen-feature:nth-child(even) .app-screen {
+    order: -1;
+    justify-self: start;
   }
 }

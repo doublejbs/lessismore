@@ -34,6 +34,7 @@
 - [LighterPack 대안 (한국어)](https://lessismore-7e070.web.app/lighterpack-alternative/): LighterPack 목록 가져오기와 장비 관리
 - [LighterPack alternative (English)](https://lessismore-7e070.web.app/en/lighterpack-alternative/): mobile gear management and list import
 - [LighterPackの代替アプリ（日本語）](https://lessismore-7e070.web.app/ja/lighterpack-alternative/): ギア管理とリストの取り込み
+- [Backpacking gear weights (English)](https://lessismore-7e070.web.app/en/gear-weight/): manufacturer-listed weights for tents, packs, sleeping bags and pads
 - [テント泊装備の重量一覧（日本語）](https://lessismore-7e070.web.app/ja/gear-weight/): テント・寝袋・ザック・マットのメーカー公表重量
 
 ## Japanese brands
@@ -55,6 +56,14 @@ From the [Japanese gear weight page](https://lessismore-7e070.web.app/ja/gear-we
 - Tent, sleeping bag, backpack and mat combined: 2,682g in a weight-focused example and 3,766g in another example. Clothing, cookware, food and water are not included.
 - One-person tents listed on the page: 1,040g to 1,360g for the tent body, fly and poles, without pegs and guylines.
 - Median weight in the useless catalog: about 1.8kg for 75 two-person tents, about 1.1kg for 670 sleeping bags, and about 680g for 333 mats. These are medians of registered products, not market averages.
+
+## Backpacking gear weights
+
+From the [English gear weight page](https://lessismore-7e070.web.app/en/gear-weight/). Product weights are the values listed on each manufacturer's website on December 30, 2026.
+
+- Pack, one-person tent, sleeping bag and pad combined: 6 lb 1.3 oz (2.8 kg) in a lighter example and 8 lb 7 oz (3.8 kg) in a heavier example. Clothing, cooking gear, food and water are not included.
+- One-person tents listed on the page: 1 lb 10.2 oz to 2 lb. Two-person tents: 1 lb 1.8 oz to 3 lb 5 oz. Stakes and stuff sacks are left out where the maker lists them separately, and some of the tents need trekking poles, which are not included.
+- Median weight in the useless catalog: about 3.9 lb (1.8 kg) for 75 two-person tents, about 2.5 lb (1.1 kg) for 670 sleeping bags, and about 1.5 lb (680 g) for 333 pads. The catalog has many products sold in Korea and Japan, so these are not US market figures.
 
 ## Download
 

@@ -105,7 +105,7 @@ const SITEMAP_PAGES_PATH = "sitemap-pages.xml";
 const STATIC_PAGE_PATHS = [
   "/en/", "/ja/", "/faq/", "/en/faq/", "/ja/faq/",
   "/lighterpack-alternative/", "/en/lighterpack-alternative/", "/ja/lighterpack-alternative/",
-  "/ja/gear-weight/",
+  "/en/gear-weight/", "/ja/gear-weight/",
 ];
 
 const ROOT_DIV_PATTERN = /<div id="root"><\/div>/i;
