@@ -15,7 +15,10 @@ export const OFFICIAL_BRANDS = {
       us: "https://arcteryx.com/us/en",
       jp: "https://arcteryx.jp/",
     },
-    productHosts: {},
+    productHosts: {
+      "arcteryx.com": "us",
+      "arcteryx.jp": "jp",
+    },
   },
   "veilance": {
     home: {
@@ -58,6 +61,7 @@ export const OFFICIAL_BRANDS = {
     },
     productHosts: {
       "fjallraven.com": "hq",
+      "fjallraven.jp": "jp",
     },
   },
   "scarpa": {
