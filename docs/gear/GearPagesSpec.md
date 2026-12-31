@@ -21,7 +21,7 @@
 - 조회: `groupId == key`(최대 60건) → 없으면 문서 id `key`. 둘 다 없으면 404. 문서 id가 다른 제품에 속하면 그 제품 주소로 301.
   `isCustom == true` 문서는 페이지를 만들지 않는다(404).
 - **표시하는 것**: 제품 이름(H1), 브랜드, 카테고리, 무게, 변형 표(색상·사이즈·무게), 스펙(`specs` — 그 언어의 라벨을
-  아는 키만), 브랜드 공식 페이지 링크(`productUrl`, `rel="nofollow noopener"`), 별점 요약(`gear-comments/{id}` 집계가
+  아는 키만), 브랜드 공식 페이지 링크(한국어는 `productUrl`, 영어·일본어는 GP-11의 나라별 링크, `rel="nofollow noopener"`), 별점 요약(`gear-comments/{id}` 집계가
   있을 때만), 이 장비를 넣은 공개 여행(`public-trips`에서 변형 id가 `gearIds`에 있고 숨김이 아닌 여행, 최신 공유순 최대 6개, `/trips/{id}` 링크), 같은 브랜드의 같은 카테고리 그룹 다른 제품(무게와 함께, 최대 12개 — 고르는 방법은 GP-8), 브랜드 페이지 링크, 앱 설치 안내.
 - **표시하지 않는 것**: 카탈로그 이미지(`imageUrl`), 쿠팡 링크(`coupangUrl`), 가격,
   사용자 정보(`bags`·`used`·`useless` 필드는 읽어도 내보내지 않는다).
@@ -181,6 +181,13 @@
 
 - 제품 링크가 있으면 앱의 브랜드 링크 카드처럼 제품 페이지로 이동하는 카드를 표시한다.
 - 링크의 `og:image`만 미리보기로 사용한다. 저장된 `productImageUrl`을 먼저 쓰고, 없으면 제품 페이지에서 읽는다.
+- **나라별 공식 링크**(2026-12-31, 앱 스펙 `lessismore-app/specs/GearDetail.md` GD-5b가 정본): 한국어는 `productUrl` 그대로다.
+  - 제품 페이지를 영어는 미국 → 본사 → 일본, 일본어는 일본 → 본사 → 미국 순서로 찾고, 모두 없으면 공식 홈을 같은 순서로 찾는다.
+    같은 나라에서는 카탈로그 `officialLinks`가 `productUrl`보다 먼저다. 변형 전체에서 찾으므로 한 변형에만 제품 페이지가 있어도 그것을 쓴다.
+  - 브랜드 표(`functions/officialGearBrands.js`)에 있는 호스트만 쓴다. 표에 없는 브랜드는 링크를 숨기고, 한국 판매처로 보내지 않는다.
+    `rab.equipment/kr/`는 쓰지 않고, `montbell.com` 품번은 일본 공식몰 주소로 바꾼다(2로 시작하는 품번은 공식 홈).
+  - 이미지는 고른 링크의 것만 쓴다(`productUrl`이면 `productImageUrl`, `officialLinks`면 그 항목의 `imageUrl`, 없으면 그 페이지에서 읽는다).
+    공식 홈은 이미지 없이 `{브랜드} official site`·`{브랜드} 公式サイト`로 표시한다.
 - 이미지가 없거나 페이지를 읽지 못하면 링크만 표시한다. 일반 카탈로그 이미지와 쿠팡 주소는 사용하지 않는다.
 - 미리보기 조회는 짧은 시간 안에 끝내고 같은 제품의 결과를 캐시한다. 이미지 파일을 복사해 저장하지 않는다.
 - 제품 링크는 누구나 바꿀 수 있는 값으로 보고, 서버가 열 때 다음을 지킨다. 하나라도 어긋나면 링크만 표시한다.
@@ -240,11 +247,12 @@
 
 ### GP-14 AI 답변용 목록 보강
 
-- `/llms.txt`에 일본 브랜드 페이지 목록(일본어 페이지, 실제로 200인 것만)과 `/ja/gear-weight/`의 핵심 수치를 더한다. 수치는 그 페이지에 있는 값만 쓴다.
+- `/llms.txt`의 `Gear weights by brand`에 브랜드 페이지 목록(일본어 페이지와 영어 Kelty, 실제로 200인 것만)과 `/ja/gear-weight/`의 핵심 수치를 더한다. 수치는 그 페이지에 있는 값만 쓴다.
   영어 무게 안내 `/en/gear-weight/`([UsGearWeightSpec.md](../landing/UsGearWeightSpec.md))의 핵심 수치도 같은 규칙으로 더한다.
 - 홈 세 페이지의 `Organization`에 공식 인스타그램(`https://www.instagram.com/useless.hiker/`)을 `sameAs`로 더한다.
-- `/ja/`·`/ja/gear-weight/`에서 일본 브랜드 페이지로 링크한다(실제로 200인 것만).
-  내일 요약(GP-8, 매일 04:30) 뒤에 생기는 브랜드(isuka·nanga·arai-tent·finetrack·primus·mammut)는 200을 확인한 뒤 넣는다.
+- `/ja/`·`/ja/gear-weight/`의 `ブランド別のギア重量`에서 브랜드 페이지로 링크한다(실제로 200인 것만).
+  2026-12-31 요약(GP-8) 뒤 200을 확인하고 isuka·nanga·arai-tent·finetrack·primus·mammut를 더했다. primus(스웨덴)·mammut(스위스)는
+  일본 브랜드가 아니어서 구역 제목을 `日本のブランドのギア重量`에서 바꿨다. 무게 표의 브랜드 이름도 모두 브랜드 페이지로 잇는다(영어 페이지의 Kelty 포함).
 
 ### GP-12~14 검증 체크리스트
 

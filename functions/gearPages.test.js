@@ -1249,6 +1249,7 @@ test("변형 조회: groupId 로 찾으면 끝, 없을 때만 문서 id 로 찾�
   assert.deepEqual(grouped.calls[0], ["where", "groupId", "==", "nemo_hornet"]);
   assert.deepEqual(grouped.calls.at(-1), ["limit", 60]);
   assert.doesNotMatch(JSON.stringify(grouped.calls), /"imageUrl"|coupangUrl|bags/);
+  assert.ok(grouped.calls.find(([name]) => name === "select").includes("officialLinks"));
 
   const single = createFakeCollection({byId: makeGear({groupId: ""})});
   const [document] = await readVariants("doc1", single.collection);
@@ -1336,6 +1337,7 @@ const callHandler = async (path, options = {}) => {
   const documents = options.documents || toDocs([makeGear()]);
   const catalog = options.catalog === undefined ? buildCatalog(documents) : options.catalog;
   const reads = [];
+  const previews = [];
   const response = {headers: {}, status: 0, body: "", location: ""};
   const res = {
     set: (name, value) => {
@@ -1367,9 +1369,14 @@ const callHandler = async (path, options = {}) => {
 
       return {documents: [], ratings: [], error: null, ...(options.result || {documents})};
     },
+    readPreview: async (url) => {
+      previews.push(url);
+
+      return options.preview || "";
+    },
   })({method: options.method || "GET", path}, res);
 
-  return {...response, reads, cache: response.headers["Cache-Control"]};
+  return {...response, reads, previews, cache: response.headers["Cache-Control"]};
 };
 
 test("요청 처리: 200 과 캐시, 목록·브랜드·사이트맵은 제품을 읽지 않는다", async () => {
@@ -1386,6 +1393,134 @@ test("요청 처리: 200 과 캐시, 목록·브랜드·사이트맵은 제품�
   }
 
   assert.equal((await callHandler("/gear", {method: "HEAD"})).status, 200);
+});
+
+const readCard = (html) => {
+  const [card, href] = /<a class="gp-product-preview" href="([^"]*)"[\s\S]*?<\/a>/.exec(html) || [];
+
+  return card ? {
+    href,
+    rel: /rel="([^"]*)"/.exec(card)[1],
+    image: (/<img src="([^"]*)"/.exec(card) || [])[1] || "",
+    label: /<span>([^<]*)<\/span>/.exec(card)[1],
+  } : null;
+};
+
+const callCard = async (path, gears, options = {}) => {
+  const page = await callHandler(path, {...options, documents: toDocs(gears)});
+
+  assert.equal(page.status, 200);
+
+  return {card: readCard(page.body), previews: page.previews, body: page.body};
+};
+
+const PRODUCT_PATHS = ["/gear/nemo_hornet", "/en/gear/nemo_hornet", "/ja/gear/nemo_hornet"];
+const [KOREAN_PATH, ENGLISH_PATH, JAPANESE_PATH] = PRODUCT_PATHS;
+const REL = "nofollow noopener";
+
+test("GP-11 한국어: officialLinks 가 있어도 productUrl 과 그 이미지를 쓴다", async () => {
+  const gear = makeGear({
+    company: "arcteryx",
+    productUrl: "https://thegearshop.co.kr/a?b=1&c=2",
+    officialLinks: {us: {url: "https://arcteryx.com/us/en/a"}},
+  });
+  const card = {
+    href: "https://thegearshop.co.kr/a?b=1&amp;c=2",
+    rel: REL,
+    image: gear.productImageUrl,
+    label: "제품 페이지 보기",
+  };
+
+  assert.deepEqual((await callCard(KOREAN_PATH, [gear])).card, card);
+
+  const {productImageUrl, ...withoutImage} = gear;
+  const loaded = await callCard(KOREAN_PATH, [withoutImage], {preview: "https://img.example/og.jpg"});
+
+  assert.ok(productImageUrl);
+  assert.deepEqual(loaded.previews, ["https://thegearshop.co.kr/a?b=1&c=2"]);
+  assert.deepEqual(loaded.card, {...card, image: "https://img.example/og.jpg"});
+  assert.equal((await callCard(KOREAN_PATH, [makeGear({productUrl: ""})])).card, null);
+});
+
+test("GP-11 영어·일본어: 나라별 공식 제품 페이지와 그 링크의 이미지", async () => {
+  const gear = makeGear({
+    company: "soto",
+    productUrl: "https://shop.example.kr/a",
+    officialLinks: {
+      us: {url: "https://sotooutdoors.com/a?b=1&c=2", imageUrl: "https://img.example/us.jpg"},
+      jp: {url: "https://soto.shinfuji.co.jp/a"},
+    },
+  });
+  const english = await callCard(ENGLISH_PATH, [gear]);
+
+  assert.deepEqual(english.card, {
+    href: "https://sotooutdoors.com/a?b=1&amp;c=2",
+    rel: REL,
+    image: "https://img.example/us.jpg",
+    label: "View product page",
+  });
+  assert.deepEqual(english.previews, []);
+
+  // 저장된 이미지가 없으면 그 링크에서 읽는다. 다른 링크의 이미지는 쓰지 않는다.
+  const japanese = await callCard(JAPANESE_PATH, [gear], {preview: "https://img.example/jp.jpg"});
+
+  assert.deepEqual(japanese.previews, ["https://soto.shinfuji.co.jp/a"]);
+  assert.deepEqual(japanese.card, {
+    href: "https://soto.shinfuji.co.jp/a",
+    rel: REL,
+    image: "https://img.example/jp.jpg",
+    label: "製品ページを見る",
+  });
+  assert.doesNotMatch(english.body + japanese.body, /shop\.example\.kr|SECRET/);
+});
+
+test("GP-11 영어·일본어: 공식 홈은 이미지 없이 브랜드 이름으로 보인다", async () => {
+  const gears = [makeGear({
+    company: "arcteryx", companyKorean: "아크테릭스", productUrl: "https://thegearshop.co.kr/a",
+  })];
+  const options = {preview: "https://img.example/og.jpg"};
+  const english = await callCard(ENGLISH_PATH, gears, options);
+  const japanese = await callCard(JAPANESE_PATH, gears, options);
+
+  assert.deepEqual([english.previews, japanese.previews], [[], []]);
+  assert.deepEqual(english.card, {
+    href: "https://arcteryx.com/us/en",
+    rel: REL,
+    image: "",
+    label: "Arc&#39;teryx official site",
+  });
+  assert.deepEqual(japanese.card, {
+    href: "https://arcteryx.jp/",
+    rel: REL,
+    image: "",
+    label: "アークテリクス 公式サイト",
+  });
+});
+
+test("GP-11 영어·일본어: 모르는 브랜드와 쿠팡 주소는 링크가 없다", async () => {
+  for (const path of [ENGLISH_PATH, JAPANESE_PATH]) {
+    const unknown = await callCard(path, [makeGear({company: "nobrand"})]);
+
+    assert.deepEqual([unknown.card, unknown.previews], [null, []]);
+  }
+
+  const coupang = "https://link.coupang.com/a";
+
+  for (const path of PRODUCT_PATHS) {
+    const {body} = await callCard(path, [makeGear({
+      productUrl: coupang, officialLinks: {us: {url: coupang}, jp: {url: coupang}},
+    })]);
+
+    assert.doesNotMatch(body, /coupang/);
+  }
+});
+
+test("GP-11 깨진 officialLinks 로도 페이지가 나온다", async () => {
+  for (const officialLinks of [null, "x", [null], {us: null}, {us: {url: 3, imageUrl: {}}}]) {
+    for (const path of PRODUCT_PATHS) {
+      await callCard(path, [makeGear({officialLinks, productUrl: {}, productImageUrl: []})]);
+    }
+  }
 });
 
 test("요청 처리: 301 은 변형 id·정규화 전 브랜드", async () => {

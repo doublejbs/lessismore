@@ -91,6 +91,7 @@ export const GEAR_TEXT = Object.freeze({
     size: "Size",
     specs: "Specs",
     productLink: "View product page",
+    officialSite: (brand) => `${brand} official site`,
     trips: "Public trips with this gear",
     tripFallbackName: "Shared trip",
     tripNights: (nights) => nights === 0 ?
@@ -150,6 +151,7 @@ export const GEAR_TEXT = Object.freeze({
     size: "サイズ",
     specs: "スペック",
     productLink: "製品ページを見る",
+    officialSite: (brand) => `${brand} 公式サイト`,
     trips: "このギアを使った公開トリップ",
     tripFallbackName: "共有された旅",
     tripNights: (nights) => nights === 0 ? "日帰り" : `${nights}泊`,
