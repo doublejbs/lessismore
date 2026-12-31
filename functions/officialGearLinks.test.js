@@ -75,6 +75,25 @@ test("GD-5b productUrl: 표의 호스트(하위 도메인 포함)만, 긴 호스
       "https://kovea.co.kr/a");
 });
 
+test("GD-5b 아크테릭스·피엘라벤 일본은 공식 사이트의 제품 페이지로 간다", () => {
+  const arcteryx = {
+    company: "arcteryx",
+    productUrl: "https://thegearshop.co.kr/products/view/1",
+    officialLinks: {
+      us: {url: "https://arcteryx.com/us/en/shop/mantis-26-backpack"},
+      jp: {url: "https://arcteryx.jp/products/mantis-26-backpack"},
+    },
+  };
+  const fjallraven = {
+    company: "fjallraven",
+    officialLinks: {jp: {url: "https://www.fjallraven.jp/products/kanken"}},
+  };
+
+  assert.equal(selectUrl(arcteryx, ENGLISH), arcteryx.officialLinks.us.url);
+  assert.equal(selectUrl(arcteryx, JAPANESE), arcteryx.officialLinks.jp.url);
+  assert.equal(selectUrl(fjallraven, JAPANESE), fjallraven.officialLinks.jp.url);
+});
+
 test("GD-5b 같은 나라에서는 officialLinks 가 productUrl 보다 먼저다", () => {
   const productUrl = "https://www.expedusa.com/old";
   const official = {company: "exped", officialLinks: {us: {url: EXPED_US}}};
