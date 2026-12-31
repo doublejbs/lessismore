@@ -36,7 +36,7 @@ https://play.google.com/store/apps/details?id=com.doublejbs.useless&referrer=utm
 
 | 캠페인(`ct`·`utm_campaign`) | 페이지 | 위치(`utm_medium`) | 코드 |
 |---|---|---|---|
-| `app_intro` | 앱 소개 `/`, 정적 소개 `/en/`·`/ja/` | `badge` (머리·히어로·마무리 배지, 정적 소개의 설치 버튼) | `StoreBadgesView`, `public/en/index.html`·`public/ja/index.html`(값 직접 보유) |
+| `app_intro` | 앱 소개 `/`, 정적 소개 `/en/`·`/ja/` | `badge` (머리·히어로·마무리 배지, 정적 소개의 위·아래 설치 버튼) | `StoreBadgesView`, `public/en/index.html`·`public/ja/index.html`(값 직접 보유) |
 | `lighterpack_landing` | LighterPack 대안 소개 페이지 세 언어 | `badge` | 정적 HTML |
 | `en_gear_weight` | 영어 장비 무게 안내 `/en/gear-weight/` | `badge` | `public/en/gear-weight/index.html`(값 직접 보유) |
 | `ja_gear_weight` | 일본어 장비 무게 안내 `/ja/gear-weight/` | `badge` | `public/ja/gear-weight/index.html`(값 직접 보유) |

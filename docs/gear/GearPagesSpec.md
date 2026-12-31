@@ -103,7 +103,7 @@
 - `index.html`: `<html lang="ko">`(지금 `kr`), 제목·메타 설명, Open Graph,
   canonical·`hreflang`(ko·en·ja — 다른 경로도 이 파일을 받으므로 태그 대신 `firebase.json`의 `/` 전용 `Link` 헤더),
   `home-only` 주석으로 감싼 구조화 데이터(서버 함수는 템플릿으로 쓸 때 지운다, `SoftwareApplication` + `Organization`: 이름 useless, iOS·Android, 스토어 주소).
-- 정적 소개 페이지 `/en/`, `/ja/`: 앱이 무엇인지, 기능, 스토어 링크. 첫 문장에 앱 이름·무엇인지·기종.
+- 정적 소개 페이지 `/en/`, `/ja/`: 앱이 무엇인지, 기능과 앱 화면([OverseasIntroSpec.md](../landing/OverseasIntroSpec.md)), 스토어 링크. 첫 문장에 앱 이름·무엇인지·기종.
 - 문구 규칙: 효과를 보장하지 않는다, 가격 숫자를 쓰지 않는다, 다른 앱을 깎아내리지 않는다, 평점·사용자 수를 지어내지 않는다.
 
 ### GP-7 AI 답변 대응 (GEO)
