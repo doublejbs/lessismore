@@ -37,9 +37,9 @@
 - [Backpacking gear weights (English)](https://lessismore-7e070.web.app/en/gear-weight/): manufacturer-listed weights for tents, packs, sleeping bags and pads
 - [テント泊装備の重量一覧（日本語）](https://lessismore-7e070.web.app/ja/gear-weight/): テント・寝袋・ザック・マットのメーカー公表重量
 
-## Japanese brands
+## Gear weights by brand
 
-Gear weights by brand, in Japanese.
+Brand pages in Japanese, plus Kelty in English.
 
 - [山と道（Yamatomichi）](https://lessismore-7e070.web.app/ja/gear/brand/yamatomichi)
 - [モンベル（Montbell）](https://lessismore-7e070.web.app/ja/gear/brand/montbell)
@@ -48,6 +48,13 @@ Gear weights by brand, in Japanese.
 - [パーゴワークス（PAAGO WORKS）](https://lessismore-7e070.web.app/ja/gear/brand/paago-works)
 - [ソト（Soto）](https://lessismore-7e070.web.app/ja/gear/brand/soto)
 - [ユニフレーム（UNIFLAME）](https://lessismore-7e070.web.app/ja/gear/brand/uniflame)
+- [アライテント（ARAI TENT）](https://lessismore-7e070.web.app/ja/gear/brand/arai-tent)
+- [イスカ（ISUKA）](https://lessismore-7e070.web.app/ja/gear/brand/isuka)
+- [ナンガ（NANGA）](https://lessismore-7e070.web.app/ja/gear/brand/nanga)
+- [ファイントラック（Finetrack）](https://lessismore-7e070.web.app/ja/gear/brand/finetrack)
+- [プリムス（PRIMUS）](https://lessismore-7e070.web.app/ja/gear/brand/primus)
+- [マムート（MAMMUT）](https://lessismore-7e070.web.app/ja/gear/brand/mammut)
+- [Kelty (English)](https://lessismore-7e070.web.app/en/gear/brand/kelty)
 
 ## Tent camping gear weights
 
