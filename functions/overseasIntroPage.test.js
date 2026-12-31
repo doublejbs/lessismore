@@ -27,7 +27,7 @@ const PAGES = [
     copy: SPEC_ROWS.map((row) => [row[3], row[4]]),
     templateNote: "リストはテンプレートとして保存し、次の旅でも使えます。",
     textFeatures: ["天気予報を確認", "グループで準備", "ほかの人の持ち物を見る"],
-    sections: ["できること", "ご利用の前に", "日本のブランドのギア重量", "関連ページ"],
+    sections: ["できること", "ご利用の前に", "ブランド別のギア重量", "関連ページ"],
     packingWords: /パッキング|通知/,
   },
 ].map((page) => ({...page, html: readText(`../public/${page.language}/index.html`)}));

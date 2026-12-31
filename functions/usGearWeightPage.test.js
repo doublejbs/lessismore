@@ -235,17 +235,13 @@ test("영어 무게 페이지: 브랜드 링크는 공개 페이지가 있는 �
     "ULA": "ula",
     "Therm-a-Rest": "thermarest",
     "Feathered Friends": "feathered-friends",
+    "Kelty": "kelty",
   };
 
   readTables().slice(1).flatMap(readBodyRows).forEach((row) => {
     const link = /<th scope="row"><a href="\/en\/gear\/brand\/([^"]+)">([^<]+)<\/a>/.exec(row);
 
-    if (!link) {
-      assert.match(row, /<th scope="row">Kelty /);
-
-      return;
-    }
-
+    assert.ok(link, row);
     assert.equal(brands[link[2]], link[1]);
   });
 });

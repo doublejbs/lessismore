@@ -274,6 +274,21 @@ test("GP-11 리다이렉트는 상대 경로를 풀고 최종 주소를 기준�
   assert.equal(await secure.load("https://shop.example/a/b/"), "https://shop.example/a/x.jpg?a=1&b=2");
 });
 
+test("GP-11 없는 제품을 200 오류 페이지로 보내면 이미지가 없다(몽벨 공식몰)", async (t) => {
+  const {load, requests} = await setup(t, (req, res) => {
+    if (req.url.startsWith("/goods/")) {
+      res.writeHead(302, {location: "/common/error404.html"}).end();
+
+      return;
+    }
+
+    res.writeHead(200, HTML).end("<html><head><title>404</title></head></html>");
+  });
+
+  assert.equal(await load("http://shop.example/goods/disp.php?product_id=1"), "");
+  assert.equal(requests.length, 2);
+});
+
 test("GP-11 인코딩하지 않은 한글 리다이렉트도 따라간다", async (t) => {
   const {load, requests} = await setup(t, (req, res) => {
     if (req.url === "/item") {

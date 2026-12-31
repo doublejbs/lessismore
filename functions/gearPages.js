@@ -63,6 +63,7 @@ import {
   getFineCategoryLabel,
   getGroupLabel,
 } from "./gearPageText.js";
+import {selectOfficialLink} from "./officialGearLinks.js";
 
 // 장비 공개 페이지(docs/gear/GearPagesSpec.md GP-1~GP-5).
 // /gear, /gear/{key}, /gear/brand/{company} 와 /en·/ja 짝, /sitemap-gear-{n}.xml 을 서버에서 그린다.
@@ -113,7 +114,8 @@ const PUBLIC_TRIP_FIELDS = ["name", "locationName", "campSpotName",
 // 제품 링크 미리보기만 읽고 일반 이미지·쿠팡 주소·사용자 정보는 제외한다(GP-1, GP-11).
 const PRODUCT_FIELDS = ["name", "nameKorean", "nameJapanese", "company",
   "companyKorean", "category", "weight", "color", "colorKorean", "size",
-  "sizeKorean", "groupId", "isCustom", "specs", "productUrl", "productImageUrl"];
+  "sizeKorean", "groupId", "isCustom", "specs", "productUrl", "productImageUrl",
+  "officialLinks"];
 
 // 스토어 링크(docs/landing/StoreCampaignLinks.md 형식, 캠페인 gear_page).
 const APP_STORE_URL =
@@ -319,6 +321,21 @@ export const readProductUrl = (value) => {
   } catch (error) {
     return "";
   }
+};
+
+// 제품 페이지 카드의 링크 {url, imageUrl, isHome}. 없으면 null(GP-11).
+const selectPageLink = (variants, language) => {
+  if (language !== GearLanguage.KOREAN) {
+    return selectOfficialLink(variants, language);
+  }
+
+  const gear = variants.find((variant) => readProductUrl(variant.productUrl));
+
+  return gear ? {
+    url: readProductUrl(gear.productUrl),
+    imageUrl: gear.productImageUrl,
+    isHome: false,
+  } : null;
 };
 
 // --- 메타·구조화 데이터(GP-3) ---
@@ -585,12 +602,12 @@ const renderTripsSection = (trips, language) => {
     `<ul class="gp-list">${rows}</ul></section>`;
 };
 
-const renderProductPreview = (productUrl, imageUrl, label) => {
-  if (!productUrl) {
+const renderProductPreview = (pageLink, imageUrl, label) => {
+  if (!pageLink) {
     return "";
   }
 
-  return `<a class="gp-product-preview" href="${escapeHtml(productUrl)}" ` +
+  return `<a class="gp-product-preview" href="${escapeHtml(pageLink.url)}" ` +
     `rel="nofollow noopener" target="_blank">` +
     (imageUrl ? `<img src="${escapeHtml(imageUrl)}" alt="" loading="lazy" />` : "") +
     `<span>${escapeHtml(label)}</span></a>`;
@@ -614,8 +631,9 @@ const renderProductBody = ({product, variants, trips, related, rating, language,
     link(getGearBrandPath(language, company), label) :
     escapeHtml(label);
   const weight = formatWeightRange(product.range, language);
-  const productUrl = variants.map((gear) => readProductUrl(gear.productUrl))
-      .find((url) => url.length > 0);
+  const pageLink = selectPageLink(variants, language);
+  const pageLinkLabel = pageLink && pageLink.isHome ?
+    text.officialSite(product.brand) : text.productLink;
   const specRows = buildSpecRows(variants.map((gear) => gear.specs), {
     category: product.category,
     groupKey: product.groupKey,
@@ -642,7 +660,7 @@ const renderProductBody = ({product, variants, trips, related, rating, language,
       (weight ? `<p class="gp-weight">${renderLargeWeight(weight)}</p>` : "") +
       `<section class="gp-section"><table class="gp-table gp-facts"><tbody>` +
       `${facts}</tbody></table>` +
-      renderProductPreview(productUrl, previewImage, text.productLink) +
+      renderProductPreview(pageLink, previewImage, pageLinkLabel) +
       `</section>` +
       renderVariantTable(variants, language) +
       (specRows.length > 0 ?
@@ -1270,15 +1288,13 @@ export const createGearHandler = ({
       return;
     }
 
-    const variant = result.documents
+    const pageLink = result.error ? null : selectPageLink(result.documents
         .map((document) => document.data)
-        .filter(isUsableVariant)
-        .find((gear) => readProductUrl(gear.productUrl));
+        .filter(isUsableVariant), language);
 
-    if (!result.error && variant) {
-      const productUrl = readProductUrl(variant.productUrl);
-      const storedImage = readPreviewImageUrl(variant.productImageUrl, productUrl);
-      const previewImage = storedImage || await readPreview(productUrl);
+    if (pageLink && !pageLink.isHome) {
+      const previewImage = readPreviewImageUrl(pageLink.imageUrl, pageLink.url) ||
+        await readPreview(pageLink.url);
 
       sendHtml(res, buildProductResponse({
         template, language, key, result: {...result, previewImage}, catalog,

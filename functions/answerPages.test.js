@@ -15,18 +15,18 @@ const LLMS = readText("../public/llms.txt");
 const GEAR_WEIGHT_PAGE = readText("../public/ja/gear-weight/index.html");
 const HOME_PATHS = ["../index.html", "../public/en/index.html", "../public/ja/index.html"];
 
-// 2026-12-30 운영에서 200 이고 일본어 색인 대상인 것만. 늘릴 때는 200 을 먼저 확인한다.
+// 2026-12-31 운영에서 200 이고 일본어 색인 대상인 것만. 늘릴 때는 200 을 먼저 확인한다.
 const LINKED_BRANDS = ["yamatomichi", "montbell", "snowpeak", "evernew", "paago-works", "soto",
-  "uniflame"];
+  "uniflame", "arai-tent", "isuka", "nanga", "finetrack", "primus", "mammut"];
 
 const getLabel = (company) => getBrandLabel({company}, GearLanguage.JAPANESE).toLowerCase();
 
 const EXPECTED_LINKS = LINKED_BRANDS.map((company) =>
   [getGearBrandPath(GearLanguage.JAPANESE, company), getLabel(company)]);
 
-test("일본어 정적 페이지: 일본 브랜드 구역의 주소와 표기가 브랜드 페이지와 같다", () => {
+test("일본어 정적 페이지: 브랜드 구역의 주소와 표기가 브랜드 페이지와 같다", () => {
   [readText("../public/ja/index.html"), GEAR_WEIGHT_PAGE].forEach((html) => {
-    const section = html.split("<h2>日本のブランドのギア重量</h2>")[1].split("</section>")[0];
+    const section = html.split("<h2>ブランド別のギア重量</h2>")[1].split("</section>")[0];
     const links = [...section.matchAll(/<a href="([^"]+)">([^<]+)<\/a>/g)]
         .map((match) => [match[1], match[2].toLowerCase()]);
 
@@ -35,12 +35,15 @@ test("일본어 정적 페이지: 일본 브랜드 구역의 주소와 표기가
   });
 });
 
-test("llms.txt: 일본 브랜드 페이지 목록", () => {
-  const section = LLMS.split("## Japanese brands")[1].split("\n## ")[0];
+test("llms.txt: 브랜드 페이지 목록", () => {
+  const section = LLMS.split("## Gear weights by brand")[1].split("\n## ")[0];
   const links = [...section.matchAll(/^- \[([^\]]+)\]\(([^)]+)\)/gm)]
       .map((match) => [match[2], match[1].toLowerCase()]);
 
-  assert.deepEqual(links, EXPECTED_LINKS.map(([path, label]) => [`${WEB}${path}`, label]));
+  assert.deepEqual(links, [
+    ...EXPECTED_LINKS.map(([path, label]) => [`${WEB}${path}`, label]),
+    [`${WEB}${getGearBrandPath(GearLanguage.ENGLISH, "kelty")}`, "kelty (english)"],
+  ]);
 });
 
 test("llms.txt: 무게 수치는 모두 일본어 무게 페이지에 있는 값이다", () => {
