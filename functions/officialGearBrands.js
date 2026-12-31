@@ -697,4 +697,164 @@ export const OFFICIAL_BRANDS = {
       "gregory.jp": "jp",
     },
   },
+  "warbonnet": {
+    home: {
+      us: "https://www.warbonnetoutdoors.com/",
+    },
+    productHosts: {
+      "warbonnetoutdoors.com": "us",
+    },
+  },
+  "mountainlaureldesigns": {
+    home: {
+      us: "https://mountainlaureldesigns.com/",
+    },
+    productHosts: {
+      "mountainlaureldesigns.com": "us",
+    },
+  },
+  "superiorwildernessdesigns": {
+    home: {
+      us: "https://www.swdbackpacks.com/",
+    },
+    productHosts: {
+      "swdbackpacks.com": "us",
+    },
+  },
+  "liteaf": {
+    home: {
+      us: "https://liteaf.com/",
+    },
+    productHosts: {
+      "liteaf.com": "us",
+    },
+  },
+  "redpawpacks": {
+    home: {
+      us: "https://redpawpacks.com/",
+    },
+    productHosts: {
+      "redpawpacks.com": "us",
+    },
+  },
+  "seekoutside": {
+    home: {
+      us: "https://seekoutside.com/",
+    },
+    productHosts: {
+      "seekoutside.com": "us",
+    },
+  },
+  "ugqoutdoor": {
+    home: {
+      us: "https://ugqoutdoor.com/",
+    },
+    productHosts: {
+      "ugqoutdoor.com": "us",
+    },
+  },
+  "thetentlab": {
+    home: {
+      us: "https://www.thetentlab.com/",
+    },
+    productHosts: {
+      "thetentlab.com": "us",
+    },
+  },
+  "enlightenedequipment": {
+    home: {
+      us: "https://enlightenedequipment.com/",
+    },
+    productHosts: {
+      "enlightenedequipment.com": "us",
+    },
+  },
+  "ursack": {
+    home: {
+      us: "https://ursack.com/",
+    },
+    productHosts: {
+      "ursack.com": "us",
+    },
+  },
+  "froggtoggs": {
+    home: {
+      us: "https://www.froggtoggs.com/",
+    },
+    productHosts: {
+      "froggtoggs.com": "us",
+    },
+  },
+  "marmot": {
+    home: {
+      us: "https://www.marmot.com/",
+    },
+    productHosts: {
+      "marmot.com": "us",
+    },
+  },
+  "reicoop": {
+    home: {
+      us: "https://www.rei.com/",
+    },
+    productHosts: {
+      "rei.com": "us",
+    },
+  },
+  "sixmoondesigns": {
+    home: {
+      us: "https://www.sixmoondesigns.com/",
+    },
+    productHosts: {
+      "sixmoondesigns.com": "us",
+    },
+  },
+  "lightheartgear": {
+    home: {
+      us: "https://lightheartgear.com/",
+    },
+    productHosts: {
+      "lightheartgear.com": "us",
+    },
+  },
+  "slingfin": {
+    home: {
+      us: "https://www.slingfin.com/",
+    },
+    productHosts: {
+      "slingfin.com": "us",
+    },
+  },
+  "yamamountaingear": {
+    home: {
+      us: "https://yamamountaingear.com/",
+    },
+    productHosts: {
+      "yamamountaingear.com": "us",
+    },
+  },
+  "outdoorvitals": {
+    home: {
+      us: "https://outdoorvitals.com/",
+    },
+    productHosts: {
+      "outdoorvitals.com": "us",
+    },
+  },
+  "vargo": {
+    home: {
+      us: "https://vargooutdoors.com/",
+    },
+    productHosts: {
+      "vargooutdoors.com": "us",
+    },
+  },
+  "zenbivy": {
+    home: {
+      us: "https://zenbivy.com/",
+    },
+    productHosts: {
+      "zenbivy.com": "us",
+    },
+  },
 };
