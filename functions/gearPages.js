@@ -8,7 +8,6 @@ import {
   safeDecode,
 } from "./groupInviteHtml.js";
 import {
-  WEB_BASE_URL,
   buildMinimalTemplate,
   buildUrlsetXml,
   getTemplate,
@@ -64,6 +63,7 @@ import {
   getGroupLabel,
 } from "./gearPageText.js";
 import {selectOfficialLink} from "./officialGearLinks.js";
+import {WEB_BASE_URL} from "./webAddress.js";
 
 // 장비 공개 페이지(docs/gear/GearPagesSpec.md GP-1~GP-5).
 // /gear, /gear/{key}, /gear/brand/{company} 와 /en·/ja 짝, /sitemap-gear-{n}.xml 을 서버에서 그린다.

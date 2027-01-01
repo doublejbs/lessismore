@@ -34,7 +34,7 @@ const CampShareView: FC<Props> = ({ campShare }) => {
     return (
       <div style={styles.center}>
         <p style={styles.muted}>박지 정보를 찾을 수 없어요.</p>
-        <a href='https://lessismore-7e070.web.app' style={styles.linkMuted}>
+        <a href='https://nothinguseless.com' style={styles.linkMuted}>
           useless 홈으로
         </a>
       </div>

@@ -30,7 +30,7 @@ import {
 import {createCachedLoader} from "./asyncLoader.js";
 import {stripHomeOnly} from "./groupInviteHtml.js";
 
-const WEB = "https://lessismore-7e070.web.app";
+const WEB = "https://nothinguseless.com";
 
 const FILE_CONFIG = JSON.parse(
     readFileSync(new URL("./campSpotIndexing.json", import.meta.url), "utf8"),
@@ -75,14 +75,14 @@ const TEMPLATE = `<!doctype html>
       content="Manage your backpacking gears."
     />
     <meta name="robots" content="index, follow" />
-    <meta property="og:url" content="https://lessismore-7e070.web.app/" />
+    <meta property="og:url" content="https://nothinguseless.com/" />
     <meta property="og:title" content="USELESS - 백패킹 장비 관리" />
     <meta property="og:description" content="백패킹 장비를 관리하고 무게를 줄여보세요." />
-    <meta property="og:image" content="https://lessismore-7e070.web.app/logo.JPG" />
-    <meta property="twitter:url" content="https://lessismore-7e070.web.app/" />
+    <meta property="og:image" content="https://nothinguseless.com/logo.JPG" />
+    <meta property="twitter:url" content="https://nothinguseless.com/" />
     <meta property="twitter:title" content="USELESS - 백패킹 장비 관리" />
     <meta property="twitter:description" content="백패킹 장비를 관리하고 무게를 줄여보세요." />
-    <meta property="twitter:image" content="https://lessismore-7e070.web.app/logo.JPG" />
+    <meta property="twitter:image" content="https://nothinguseless.com/logo.JPG" />
     <title>USELESS</title>
   </head>
   <body>
@@ -485,12 +485,12 @@ test("템플릿 주입: head 태그 교체와 본문 삽입", () => {
   assert.doesNotMatch(page, /Manage your backpacking gears/);
   assert.match(page, /<meta name="robots" content="noindex, follow" \/>/);
   assert.doesNotMatch(page, /index, follow" \/>[\s\S]*index, follow/);
-  assert.match(page, /<link rel="canonical" href="https:\/\/lessismore-7e070.web.app\/camp-share\/a" \/>/);
-  assert.match(page, /<meta property="og:url" content="https:\/\/lessismore-7e070.web.app\/camp-share\/a" \/>/);
+  assert.match(page, /<link rel="canonical" href="https:\/\/nothinguseless.com\/camp-share\/a" \/>/);
+  assert.match(page, /<meta property="og:url" content="https:\/\/nothinguseless.com\/camp-share\/a" \/>/);
   assert.match(page, /<meta property="twitter:title" content="선자령 - 강원 노지 \| USELESS" \/>/);
   assert.match(page, /<meta property="og:description" content="강원 평창군 노지/);
   // og:image 는 사이트 기본값 유지
-  assert.match(page, /og:image" content="https:\/\/lessismore-7e070.web.app\/logo.JPG"/);
+  assert.match(page, /og:image" content="https:\/\/nothinguseless.com\/logo.JPG"/);
   assert.match(page, /<main id="camp-spot-static">X<\/main>\s*<div id="root"><\/div>/);
   assert.match(page, /<style id="camp-spot-style">[\s\S]*\.cs-[\s\S]*<\/style>\s*<\/head>/);
 });
@@ -517,12 +517,12 @@ test("사이트맵: 색인 0건이면 /와 정적 페이지만", () => {
   const xml = buildSitemapXml([]);
 
   assert.match(xml, /^<\?xml version="1.0" encoding="UTF-8"\?>/);
-  assert.match(xml, /<loc>https:\/\/lessismore-7e070.web.app\/<\/loc>/);
+  assert.match(xml, /<loc>https:\/\/nothinguseless.com\/<\/loc>/);
   assert.equal((xml.match(/<url>/g) || []).length, 11);
   ["/en/", "/ja/", "/faq/", "/en/faq/", "/ja/faq/", "/lighterpack-alternative/",
     "/en/lighterpack-alternative/", "/ja/lighterpack-alternative/",
     "/en/gear-weight/", "/ja/gear-weight/"].forEach((path) => {
-    assert.ok(xml.includes(`<loc>https://lessismore-7e070.web.app${path}</loc>`), path);
+    assert.ok(xml.includes(`<loc>https://nothinguseless.com${path}</loc>`), path);
   });
 });
 
@@ -533,7 +533,7 @@ test("사이트맵 색인: 페이지 파일 + 장비 파일, 카탈로그 읽기
   assert.deepEqual(
       [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]),
       ["sitemap-pages.xml", "sitemap-gear-1.xml", "sitemap-gear-2.xml"]
-          .map((file) => `https://lessismore-7e070.web.app/${file}`),
+          .map((file) => `https://nothinguseless.com/${file}`),
   );
 
   const ok = buildSitemapIndexResponse(
@@ -559,12 +559,12 @@ test("사이트맵: 목록·지역·상세와 lastmod", () => {
   const xml = buildSitemapXml(indexable);
 
   assert.equal((xml.match(/<url>/g) || []).length, 16);
-  assert.match(xml, /<loc>https:\/\/lessismore-7e070.web.app\/camp-spots<\/loc>/);
+  assert.match(xml, /<loc>https:\/\/nothinguseless.com\/camp-spots<\/loc>/);
   assert.match(xml, /\/camp-spots\/%EA%B0%95%EC%9B%90<\/loc>/);
   assert.match(xml, /\/camp-spots\/%EC%A0%84%EB%82%A8%EA%B4%91%EC%A3%BC<\/loc>/);
   assert.match(
       xml,
-      /<loc>https:\/\/lessismore-7e070.web.app\/camp-share\/c%3A1<\/loc>\s*<lastmod>2026-11-30<\/lastmod>/,
+      /<loc>https:\/\/nothinguseless.com\/camp-share\/c%3A1<\/loc>\s*<lastmod>2026-11-30<\/lastmod>/,
   );
   assert.match(xml, /camp-share\/b<\/loc>\s*<\/url>/);
 });
@@ -725,7 +725,7 @@ test("지역 응답: 공백 정리·빈 지역·모르는 지역·읽기 실패"
   assert.equal(ok.status, 200);
   assert.match(
       ok.html,
-      /<link rel="canonical" href="https:\/\/lessismore-7e070.web.app\/camp-spots\/%EA%B0%95%EC%9B%90" \/>/,
+      /<link rel="canonical" href="https:\/\/nothinguseless.com\/camp-spots\/%EA%B0%95%EC%9B%90" \/>/,
   );
   assert.match(ok.html, /href="\/camp-spots">지역별 박지</);
 

@@ -9,7 +9,7 @@ import {getBrandLabel} from "./gearProductName.js";
 // 배포 묶음 밖의 파일이라 테스트에서만 읽는다.
 const readText = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
-const WEB = "https://lessismore-7e070.web.app";
+const WEB = "https://nothinguseless.com";
 const INSTAGRAM_URL = "https://www.instagram.com/useless.hiker/";
 const LLMS = readText("../public/llms.txt");
 const GEAR_WEIGHT_PAGE = readText("../public/ja/gear-weight/index.html");

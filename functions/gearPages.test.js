@@ -53,7 +53,7 @@ import {
 import {GEAR_TEXT, buildSpecRows, getGroupLabel} from "./gearPageText.js";
 
 const {KOREAN, ENGLISH, JAPANESE} = GearLanguage;
-const WEB = "https://lessismore-7e070.web.app";
+const WEB = "https://nothinguseless.com";
 const HTML_CACHE = "public, max-age=3600, s-maxage=86400";
 const SITEMAP_CACHE = "public, max-age=600, s-maxage=3600";
 const SHORT_CACHE = "public, max-age=600, s-maxage=600";

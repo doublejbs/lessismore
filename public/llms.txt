@@ -19,46 +19,46 @@
 
 ## Pages
 
-- [Home (Korean)](https://lessismore-7e070.web.app/): app introduction
-- [Home (English)](https://lessismore-7e070.web.app/en/): app introduction
-- [Home (Japanese)](https://lessismore-7e070.web.app/ja/): app introduction
-- [FAQ (Korean)](https://lessismore-7e070.web.app/faq/): questions and answers
-- [FAQ (English)](https://lessismore-7e070.web.app/en/faq/): questions and answers
-- [FAQ (Japanese)](https://lessismore-7e070.web.app/ja/faq/): questions and answers
-- [Gear by brand (Korean)](https://lessismore-7e070.web.app/gear): gear and weights
-- [Gear by brand (English)](https://lessismore-7e070.web.app/en/gear): gear and weights
-- [Gear by brand (Japanese)](https://lessismore-7e070.web.app/ja/gear): gear and weights
-- [Backpacking campsites in Korea (Korean)](https://lessismore-7e070.web.app/camp-spots): campsite list
-- [Privacy policy (Korean)](https://lessismore-7e070.web.app/privacy)
+- [Home (Korean)](https://nothinguseless.com/): app introduction
+- [Home (English)](https://nothinguseless.com/en/): app introduction
+- [Home (Japanese)](https://nothinguseless.com/ja/): app introduction
+- [FAQ (Korean)](https://nothinguseless.com/faq/): questions and answers
+- [FAQ (English)](https://nothinguseless.com/en/faq/): questions and answers
+- [FAQ (Japanese)](https://nothinguseless.com/ja/faq/): questions and answers
+- [Gear by brand (Korean)](https://nothinguseless.com/gear): gear and weights
+- [Gear by brand (English)](https://nothinguseless.com/en/gear): gear and weights
+- [Gear by brand (Japanese)](https://nothinguseless.com/ja/gear): gear and weights
+- [Backpacking campsites in Korea (Korean)](https://nothinguseless.com/camp-spots): campsite list
+- [Privacy policy (Korean)](https://nothinguseless.com/privacy)
 
-- [LighterPack 대안 (한국어)](https://lessismore-7e070.web.app/lighterpack-alternative/): LighterPack 목록 가져오기와 장비 관리
-- [LighterPack alternative (English)](https://lessismore-7e070.web.app/en/lighterpack-alternative/): mobile gear management and list import
-- [LighterPackの代替アプリ（日本語）](https://lessismore-7e070.web.app/ja/lighterpack-alternative/): ギア管理とリストの取り込み
-- [Backpacking gear weights (English)](https://lessismore-7e070.web.app/en/gear-weight/): manufacturer-listed weights for tents, packs, sleeping bags and pads
-- [テント泊装備の重量一覧（日本語）](https://lessismore-7e070.web.app/ja/gear-weight/): テント・寝袋・ザック・マットのメーカー公表重量
+- [LighterPack 대안 (한국어)](https://nothinguseless.com/lighterpack-alternative/): LighterPack 목록 가져오기와 장비 관리
+- [LighterPack alternative (English)](https://nothinguseless.com/en/lighterpack-alternative/): mobile gear management and list import
+- [LighterPackの代替アプリ（日本語）](https://nothinguseless.com/ja/lighterpack-alternative/): ギア管理とリストの取り込み
+- [Backpacking gear weights (English)](https://nothinguseless.com/en/gear-weight/): manufacturer-listed weights for tents, packs, sleeping bags and pads
+- [テント泊装備の重量一覧（日本語）](https://nothinguseless.com/ja/gear-weight/): テント・寝袋・ザック・マットのメーカー公表重量
 
 ## Gear weights by brand
 
 Brand pages in Japanese, plus Kelty in English.
 
-- [山と道（Yamatomichi）](https://lessismore-7e070.web.app/ja/gear/brand/yamatomichi)
-- [モンベル（Montbell）](https://lessismore-7e070.web.app/ja/gear/brand/montbell)
-- [スノーピーク（Snow Peak）](https://lessismore-7e070.web.app/ja/gear/brand/snowpeak)
-- [エバニュー（Evernew）](https://lessismore-7e070.web.app/ja/gear/brand/evernew)
-- [パーゴワークス（PAAGO WORKS）](https://lessismore-7e070.web.app/ja/gear/brand/paago-works)
-- [ソト（Soto）](https://lessismore-7e070.web.app/ja/gear/brand/soto)
-- [ユニフレーム（UNIFLAME）](https://lessismore-7e070.web.app/ja/gear/brand/uniflame)
-- [アライテント（ARAI TENT）](https://lessismore-7e070.web.app/ja/gear/brand/arai-tent)
-- [イスカ（ISUKA）](https://lessismore-7e070.web.app/ja/gear/brand/isuka)
-- [ナンガ（NANGA）](https://lessismore-7e070.web.app/ja/gear/brand/nanga)
-- [ファイントラック（Finetrack）](https://lessismore-7e070.web.app/ja/gear/brand/finetrack)
-- [プリムス（PRIMUS）](https://lessismore-7e070.web.app/ja/gear/brand/primus)
-- [マムート（MAMMUT）](https://lessismore-7e070.web.app/ja/gear/brand/mammut)
-- [Kelty (English)](https://lessismore-7e070.web.app/en/gear/brand/kelty)
+- [山と道（Yamatomichi）](https://nothinguseless.com/ja/gear/brand/yamatomichi)
+- [モンベル（Montbell）](https://nothinguseless.com/ja/gear/brand/montbell)
+- [スノーピーク（Snow Peak）](https://nothinguseless.com/ja/gear/brand/snowpeak)
+- [エバニュー（Evernew）](https://nothinguseless.com/ja/gear/brand/evernew)
+- [パーゴワークス（PAAGO WORKS）](https://nothinguseless.com/ja/gear/brand/paago-works)
+- [ソト（Soto）](https://nothinguseless.com/ja/gear/brand/soto)
+- [ユニフレーム（UNIFLAME）](https://nothinguseless.com/ja/gear/brand/uniflame)
+- [アライテント（ARAI TENT）](https://nothinguseless.com/ja/gear/brand/arai-tent)
+- [イスカ（ISUKA）](https://nothinguseless.com/ja/gear/brand/isuka)
+- [ナンガ（NANGA）](https://nothinguseless.com/ja/gear/brand/nanga)
+- [ファイントラック（Finetrack）](https://nothinguseless.com/ja/gear/brand/finetrack)
+- [プリムス（PRIMUS）](https://nothinguseless.com/ja/gear/brand/primus)
+- [マムート（MAMMUT）](https://nothinguseless.com/ja/gear/brand/mammut)
+- [Kelty (English)](https://nothinguseless.com/en/gear/brand/kelty)
 
 ## Tent camping gear weights
 
-From the [Japanese gear weight page](https://lessismore-7e070.web.app/ja/gear-weight/). Product weights are the manufacturers' published values, checked on December 30, 2026; ISUKA sleeping bag weights are from its distributor's online store.
+From the [Japanese gear weight page](https://nothinguseless.com/ja/gear-weight/). Product weights are the manufacturers' published values, checked on December 30, 2026; ISUKA sleeping bag weights are from its distributor's online store.
 
 - Tent, sleeping bag, backpack and mat combined: 2,682g in a weight-focused example and 3,766g in another example. Clothing, cookware, food and water are not included.
 - One-person tents listed on the page: 1,040g to 1,360g for the tent body, fly and poles, without pegs and guylines.
@@ -66,7 +66,7 @@ From the [Japanese gear weight page](https://lessismore-7e070.web.app/ja/gear-we
 
 ## Backpacking gear weights
 
-From the [English gear weight page](https://lessismore-7e070.web.app/en/gear-weight/). Product weights are the values listed on each manufacturer's website on December 30, 2026.
+From the [English gear weight page](https://nothinguseless.com/en/gear-weight/). Product weights are the values listed on each manufacturer's website on December 30, 2026.
 
 - Pack, one-person tent, sleeping bag and pad combined: 6 lb 1.3 oz (2.8 kg) in a lighter example and 8 lb 7 oz (3.8 kg) in a heavier example. Clothing, cooking gear, food and water are not included.
 - One-person tents listed on the page: 1 lb 10.2 oz to 2 lb. Two-person tents: 1 lb 1.8 oz to 3 lb 5 oz. Stakes and stuff sacks are left out where the maker lists them separately, and some of the tents need trekking poles, which are not included.

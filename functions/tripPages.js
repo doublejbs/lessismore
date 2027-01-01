@@ -8,7 +8,6 @@ import {
   safeDecode,
 } from "./groupInviteHtml.js";
 import {
-  WEB_BASE_URL,
   buildMinimalTemplate,
   getTemplate,
   injectPage,
@@ -31,6 +30,7 @@ import {
   roundWeight,
 } from "./gearQuantity.js";
 import {readWeight} from "./tripExchangeSnapshot.js";
+import {WEB_BASE_URL} from "./webAddress.js";
 
 // 여행 둘러보기 웹 공개 페이지(앱 레포 specs/TripExchange.md TX-10·TX-11).
 // /trips/{bagId}, /trips/gear/{gearId} 를 박지 SEO(campSpotPages)와 같은 방식으로 서버에서 그린다.

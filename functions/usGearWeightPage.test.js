@@ -8,7 +8,7 @@ const readText = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const PAGE = readText("../public/en/gear-weight/index.html");
 const SPEC = readText("../docs/landing/UsGearWeightSpec.md");
 const LLMS = readText("../public/llms.txt");
-const PAGE_URL = "https://lessismore-7e070.web.app/en/gear-weight/";
+const PAGE_URL = "https://nothinguseless.com/en/gear-weight/";
 const OUNCES_PER_POUND = 16;
 const EXAMPLE_TOTALS = [
   {pounds: "6 lb 1.3 oz", metric: "2.8 kg"},

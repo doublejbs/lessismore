@@ -33,7 +33,7 @@ const GroupInviteView: FC<Props> = ({ groupInvite }) => {
     return (
       <main style={styles.center}>
         <p style={styles.muted}>잘못된 초대 링크예요</p>
-        <a href='https://lessismore-7e070.web.app' style={styles.linkMuted}>
+        <a href='https://nothinguseless.com' style={styles.linkMuted}>
           useless 홈으로
         </a>
       </main>

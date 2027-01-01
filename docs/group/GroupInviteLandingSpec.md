@@ -86,8 +86,8 @@
   | --- | --- | --- | --- |
   | `og:title` / `<title>` | `{name} 그룹에 초대받았어요` | `{name}` | `useless 그룹 초대` |
   | `og:description` | `{기간} · {여행지} · 멤버 {N}명 — useless에서 함께 준비해요` (없는 값은 조각째 뺀다) | `초대가 마감된 그룹이에요` | `useless 앱에서 그룹에 참여하세요` |
-  | `og:url` | `https://lessismore-7e070.web.app/group/{groupId}` | 같음 | 요청 URL |
-  | `og:image` | 기존 `https://lessismore-7e070.web.app/logo.JPG`(944×734) | 같음 | 같음 |
+  | `og:url` | `https://nothinguseless.com/group/{groupId}` | 같음 | 요청 URL |
+  | `og:image` | 기존 `https://nothinguseless.com/logo.JPG`(944×734) | 같음 | 같음 |
   - 기간 형식은 §4와 같다(`YYYY.MM.DD ~ YYYY.MM.DD`, 같은 날이면 하나). 여행지는 `destinationName`.
   - 트위터 태그(`twitter:title`·`twitter:description`·`twitter:url`)도 같은 값으로 맞춘다. `og:type=website`, `og:site_name=USELESS`는 유지.
   - 모든 값은 **HTML 이스케이프**한다(그룹 이름은 사용자 입력).

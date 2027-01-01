@@ -7,7 +7,7 @@ import {existsSync, readFileSync, readdirSync} from "node:fs";
 const getUrl = (path) => new URL(path, import.meta.url);
 const readText = (path) => readFileSync(getUrl(path), "utf8");
 
-const WEB = "https://lessismore-7e070.web.app";
+const WEB = "https://nothinguseless.com";
 const SPEC = readText("../docs/landing/OverseasIntroSpec.md");
 const SCREENS = ["trip", "warehouse", "search", "packing", "import"];
 const SPEC_ROWS = [...SPEC.matchAll(

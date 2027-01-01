@@ -37,7 +37,7 @@ import {
 import {createTtlCache} from "./asyncLoader.js";
 import {buildSitemapResponse, buildSitemapXml} from "./campSpotPages.js";
 
-const WEB = "https://lessismore-7e070.web.app";
+const WEB = "https://nothinguseless.com";
 
 const TEMPLATE = `<!doctype html>
 <html lang="ko">
@@ -282,8 +282,8 @@ test("여행 응답: 정상 페이지는 메타 주입 + 1분 CDN 캐시", () =>
   assert.equal(response.cacheControl, "public, max-age=60, s-maxage=60");
   assert.match(response.html, /<title>겨울 설악 — 5\.8kg 백패킹 장비 목록 \| useless<\/title>/);
   assert.match(response.html, /<meta name="robots" content="index, follow" \/>/);
-  assert.match(response.html, /<link rel="canonical" href="https:\/\/lessismore-7e070\.web\.app\/trips\/b1" \/>/);
-  assert.match(response.html, /property="og:url" content="https:\/\/lessismore-7e070\.web\.app\/trips\/b1"/);
+  assert.match(response.html, /<link rel="canonical" href="https:\/\/nothinguseless\.com\/trips\/b1" \/>/);
+  assert.match(response.html, /property="og:url" content="https:\/\/nothinguseless\.com\/trips\/b1"/);
   assert.match(response.html, /<style id="trip-page-style">/);
   assert.match(response.html,
       /<main id="trip-page-static" data-trip-state="ok">[\s\S]*<\/main>\s*<div id="root"><\/div>/);
@@ -509,9 +509,9 @@ test("사이트맵 XML: 박지 항목은 그대로, 공유 여행이 뒤에 붙�
   const xml = buildSitemapXml([], extra);
 
   assert.equal((xml.match(/<url>/g) || []).length, 13);
-  assert.match(xml, /<loc>https:\/\/lessismore-7e070.web.app\/<\/loc>/);
+  assert.match(xml, /<loc>https:\/\/nothinguseless.com\/<\/loc>/);
   assert.match(xml,
-      /<loc>https:\/\/lessismore-7e070.web.app\/trips\/b1<\/loc>\s*<lastmod>2026-12-05<\/lastmod>/);
+      /<loc>https:\/\/nothinguseless.com\/trips\/b1<\/loc>\s*<lastmod>2026-12-05<\/lastmod>/);
   assert.match(xml, /trips\/gear\/g1<\/loc>\s*<\/url>/);
   assert.equal(buildSitemapXml([]), buildSitemapXml([], []));
 });
@@ -530,7 +530,7 @@ test("사이트맵 상한: 여행 항목·전체 XML 모두 50,000개를 넘지 
   const xml = buildSitemapXml([], extra);
 
   assert.equal((xml.match(/<url>/g) || []).length, MAX_SITEMAP_URLS);
-  assert.match(xml, /<loc>https:\/\/lessismore-7e070.web.app\/<\/loc>/);
+  assert.match(xml, /<loc>https:\/\/nothinguseless.com\/<\/loc>/);
   assert.match(xml, /<\/urlset>\n$/);
 });
 

@@ -12,9 +12,59 @@
         "headers": [
           {
             "key": "Link",
-            "value": "<https://lessismore-7e070.web.app/>; rel=\"canonical\", <https://lessismore-7e070.web.app/>; rel=\"alternate\"; hreflang=\"ko\", <https://lessismore-7e070.web.app/en/>; rel=\"alternate\"; hreflang=\"en\", <https://lessismore-7e070.web.app/ja/>; rel=\"alternate\"; hreflang=\"ja\", <https://lessismore-7e070.web.app/>; rel=\"alternate\"; hreflang=\"x-default\""
+            "value": "<https://nothinguseless.com/>; rel=\"canonical\", <https://nothinguseless.com/>; rel=\"alternate\"; hreflang=\"ko\", <https://nothinguseless.com/en/>; rel=\"alternate\"; hreflang=\"en\", <https://nothinguseless.com/ja/>; rel=\"alternate\"; hreflang=\"ja\", <https://nothinguseless.com/>; rel=\"alternate\"; hreflang=\"x-default\""
           }
         ]
+      },
+      {
+        "source": "/privacy",
+        "headers": [
+          {
+            "key": "Link",
+            "value": "<https://nothinguseless.com/privacy>; rel=\"canonical\""
+          }
+        ]
+      },
+      {
+        "source": "/app-install",
+        "headers": [
+          {
+            "key": "Link",
+            "value": "<https://nothinguseless.com/app-install>; rel=\"canonical\""
+          }
+        ]
+      }
+    ],
+    "redirects": [
+      {
+        "source": "/warehouse",
+        "destination": "/app-install",
+        "type": 301
+      },
+      {
+        "source": "/warehouse/**",
+        "destination": "/app-install",
+        "type": 301
+      },
+      {
+        "source": "/bag",
+        "destination": "/app-install",
+        "type": 301
+      },
+      {
+        "source": "/bag/**",
+        "destination": "/app-install",
+        "type": 301
+      },
+      {
+        "source": "/search",
+        "destination": "/app-install",
+        "type": 301
+      },
+      {
+        "source": "/custom",
+        "destination": "/app-install",
+        "type": 301
       }
     ],
     "rewrites": [
@@ -131,7 +181,47 @@
         }
       },
       {
-        "source": "**",
+        "source": "/gear-share/**",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/manage",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/announcement",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/admin",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/celebrate",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/app-install",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/login",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/info",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/info/delete",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/terms-agreement",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/privacy",
         "destination": "/index.html"
       }
     ]
