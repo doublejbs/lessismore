@@ -8,7 +8,6 @@ import {
   safeDecode,
 } from "./groupInviteHtml.js";
 import {
-  WEB_BASE_URL,
   buildMinimalTemplate,
   getTemplate,
   injectPage,
@@ -50,6 +49,7 @@ import {
   resolveLanguage,
   resolveUnit,
 } from "./bagSharePageText.js";
+import {WEB_BASE_URL} from "./webAddress.js";
 
 // 배낭 공유 페이지(docs/bag-share/BagShareSpec.md). /bag-share/{id} 를 서버에서 그린다.
 // 배낭·장비 이름은 사용자가 쓴 글이다. HTML 에 넣는 값은 모두 escapeHtml 을 거친다.

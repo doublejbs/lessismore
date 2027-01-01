@@ -2,15 +2,14 @@ import admin from "firebase-admin";
 import {onRequest} from "firebase-functions/v2/https";
 import {logger} from "firebase-functions";
 import {withTimeout} from "./asyncLoader.js";
+import {HOSTING_ORIGIN, WEB_BASE_URL} from "./webAddress.js";
 
 const REGION = "asia-northeast3";
 const MAX_INSTANCES = 10;
 
-const WEB_BASE_URL = "https://lessismore-7e070.web.app";
-
 // 배포된 SPA 의 index.html. 정적 파일이 리라이트보다 먼저 서빙되므로
 // 이 요청은 이 함수로 되돌아오지 않는다(§7).
-const TEMPLATE_URL = `${WEB_BASE_URL}/index.html`;
+const TEMPLATE_URL = `${HOSTING_ORIGIN}/index.html`;
 const TEMPLATE_CACHE_TTL_MS = 5 * 60 * 1000;
 
 // 미리보기 크롤러는 오래 기다리지 않는다 — 부가 정보에 시간을 다 쓰지 않는다.

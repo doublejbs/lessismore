@@ -20,6 +20,7 @@ import {
   getGearSitemapCount,
   readGearCatalog,
 } from "./gearCatalog.js";
+import {HOSTING_ORIGIN, WEB_BASE_URL} from "./webAddress.js";
 
 // 박지 공개 페이지 검색 노출(docs/camp/CampSpotSeoSpec.md).
 // /camp-share/{id}, /camp-spots, /camp-spots/{region}, /sitemap.xml(색인),
@@ -28,8 +29,7 @@ import {
 const REGION = "asia-northeast3";
 const MAX_INSTANCES = 10;
 
-export const WEB_BASE_URL = "https://lessismore-7e070.web.app";
-const PROD_TEMPLATE_URL = `${WEB_BASE_URL}/index.html`;
+const PROD_TEMPLATE_URL = `${HOSTING_ORIGIN}/index.html`;
 const EMULATOR_TEMPLATE_URL = "http://127.0.0.1:5000/index.html";
 
 const TEMPLATE_CACHE_TTL_MS = 5 * 60 * 1000;

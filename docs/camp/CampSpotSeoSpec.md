@@ -76,7 +76,7 @@
 | --- | --- |
 | `<title>`·`og:title`·`twitter:title` | `{name} - {지역 라벨} {유형 라벨} \| USELESS` |
 | `meta description`·`og:description`·`twitter:description` | `{지역 라벨} {city} {유형 라벨}. {description}` — 공백 정리 후 150자(코드포인트 기준)에서 자르고 `…` |
-| `link rel=canonical`·`og:url`·`twitter:url` | `https://lessismore-7e070.web.app/camp-share/{encodeURIComponent(id)}` |
+| `link rel=canonical`·`og:url`·`twitter:url` | `https://nothinguseless.com/camp-share/{encodeURIComponent(id)}` |
 | `meta robots` | 색인 대상 `index, follow` / 아니면 `noindex, follow` |
 | `og:image`·`twitter:image` | **템플릿 기본값(사이트 로고) 유지** — §6 |
 
@@ -157,5 +157,5 @@
 
 - 어떤 박지를 색인할지(`campSpotIndexing.json`) — curated 전체 / 키워드 제외 / 손으로 고른 목록. 현재는 손으로 고른 53곳(§2 결정 기록)만 색인한다.
 - gocamping 사진 크레딧 문구와 공공누리 유형 확인.
-- canonical 도메인 — 지금은 `lessismore-7e070.web.app`(앱 공유 링크와 같은 값). 커스텀 도메인으로 옮기면 함수·`robots.txt`·`index.html`을 함께 바꾼다.
+- canonical 도메인 — `nothinguseless.com`(2026-12-31 이전, [DomainMigrationSpec](../landing/DomainMigrationSpec.md)). 주소는 `functions/webAddress.js`·`robots.txt`·`index.html`을 함께 바꾼다.
 - 운영 배포(`firebase deploy --only functions:campSpotPages,hosting`)와 서치 콘솔·네이버 서치어드바이저 사이트맵 제출.

@@ -8,4 +8,4 @@ Disallow: /celebrate
 Disallow: /login
 Disallow: /info
 
-Sitemap: https://lessismore-7e070.web.app/sitemap.xml
+Sitemap: https://nothinguseless.com/sitemap.xml

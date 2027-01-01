@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createBatches, normalizeUrls, parseSitemap } from './indexNow.js';
 
-const HOST = 'lessismore-7e070.web.app';
+const HOST = 'nothinguseless.com';
 const BASE = `https://${HOST}`;
 const ENDPOINT = 'https://api.indexnow.org/indexnow';
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));

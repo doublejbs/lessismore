@@ -208,7 +208,7 @@ test("요청에는 검색어와 언어만 싣고 앱을 밝힌다", async () => 
     "accept-language": "en",
   });
   assert.deepEqual(calls[0].options.headers, {
-    "User-Agent": "useless/1.0 (+https://lessismore-7e070.web.app)",
+    "User-Agent": "useless/1.0 (+https://nothinguseless.com)",
     "Accept": "application/json",
   });
   assert.equal(buildSearchUrl({query: "槍ヶ岳", lang: "ja"}).includes("槍"), false);

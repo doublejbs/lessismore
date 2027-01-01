@@ -7,7 +7,7 @@ const readText = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 const PAGE = readText("../public/ja/gear-weight/index.html");
 const SPEC = readText("../docs/landing/JapanGearWeightSpec.md");
-const PAGE_URL = "https://lessismore-7e070.web.app/ja/gear-weight/";
+const PAGE_URL = "https://nothinguseless.com/ja/gear-weight/";
 const EXAMPLE_TOTALS = [2682, 3766];
 
 const stripTags = (html) => html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();

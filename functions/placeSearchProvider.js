@@ -7,7 +7,7 @@
 // 사용자 정보(uid·IP·이메일)는 보내지 않는다.
 
 const ENDPOINT = "https://nominatim.openstreetmap.org/search";
-const USER_AGENT = "useless/1.0 (+https://lessismore-7e070.web.app)";
+const USER_AGENT = "useless/1.0 (+https://nothinguseless.com)";
 const REQUEST_LIMIT = 40;
 
 // 제공자나 정렬·지역명 규칙을 고치면 올린다 — 캐시 키에 들어가 이전 결과를 쓰지 않게 된다.

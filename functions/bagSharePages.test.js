@@ -30,7 +30,7 @@ import {
 } from "./bagSharePages.js";
 
 const {KOREAN, ENGLISH, JAPANESE} = GearLanguage;
-const WEB = "https://lessismore-7e070.web.app";
+const WEB = "https://nothinguseless.com";
 const BAG_ID = "sampleBagId1";
 const OWNER_ID = "ownerUid123";
 
