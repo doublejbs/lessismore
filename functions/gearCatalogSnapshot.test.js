@@ -189,3 +189,79 @@ test("스캔·저장: 페이지를 나눠 읽어 gzip 으로 저장하고, 빈 �
   assert.equal(saved.length, 1);
   assert.deepEqual((await scanCatalog(emptyPage, GENERATED_AT)).products, []);
 });
+
+test("스캔·저장: 한 번의 스캔으로 검색 파일도 만들고, 웹 요약은 달라지지 않는다", async () => {
+  const documents = toDocs([
+    makeGear({specs: {capacity: 2}, createDate: 7}),
+    makeGear({groupId: "b", name: "Other", specs: {capacity: 3}, createDate: 8}),
+  ]);
+  const save = async (searchWriter) => {
+    const saved = [];
+
+    await writeCatalogSnapshot({
+      readPage: async () => ({documents, nextCursor: null}),
+      file: {save: async (content) => saved.push(gunzipSync(content).toString("utf8"))},
+      searchWriter,
+      now: () => new Date(GENERATED_AT),
+    });
+
+    return saved;
+  };
+  const added = [];
+  const saves = [];
+  const withSearch = await save({
+    add: (document) => added.push(document),
+    save: async (generatedAt) => saves.push(generatedAt),
+  });
+
+  assert.deepEqual(withSearch, await save());
+  assert.deepEqual(withSearch, [JSON.stringify(build(toDocs([
+    makeGear(), makeGear({groupId: "b", name: "Other"})])))]);
+  assert.deepEqual(added, documents);
+  assert.deepEqual(saves, [GENERATED_AT]);
+});
+
+test("스캔·저장: 한쪽 저장이 실패해도 다른 쪽은 저장하고, 끝에 던진다", async () => {
+  const run = (isSummaryBroken, isSearchBroken) => {
+    const saved = [];
+    const save = (name, isBroken) => async () => {
+      if (isBroken) {
+        throw new Error(`${name} failed`);
+      }
+
+      saved.push(name);
+    };
+
+    return {saved, promise: writeCatalogSnapshot({
+      readPage: async () => ({documents: toDocs([makeGear()]), nextCursor: null}),
+      file: {save: save("summary", isSummaryBroken)},
+      searchWriter: {add: () => {}, save: save("search", isSearchBroken)},
+    })};
+  };
+  const brokenSummary = run(true, false);
+  const brokenSearch = run(false, true);
+  const broken = run(true, true);
+
+  await Promise.all([
+    assert.rejects(brokenSummary.promise, /summary failed/),
+    assert.rejects(brokenSearch.promise, /search failed/),
+    assert.rejects(broken.promise, /summary failed; search failed/),
+  ]);
+  assert.deepEqual([brokenSummary.saved, brokenSearch.saved, broken.saved], [["search"], ["summary"], []]);
+});
+
+test("스캔·저장: 검색 쪽 add 가 던져도 웹 요약은 저장하고, 검색 파일은 저장하지 않는다", async () => {
+  const saved = [];
+
+  await assert.rejects(writeCatalogSnapshot({
+    readPage: async () => ({documents: toDocs([makeGear(), makeGear()]), nextCursor: null}),
+    file: {save: async () => saved.push("summary")},
+    searchWriter: {
+      add: () => {
+        throw new Error("bad gear");
+      },
+      save: async () => saved.push("search"),
+    },
+  }), /bad gear/);
+  assert.deepEqual(saved, ["summary"]);
+});

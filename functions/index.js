@@ -40,6 +40,7 @@ import {tripPages} from "./tripPages.js";
 import {gearPages} from "./gearPages.js";
 import {bagSharePages} from "./bagSharePages.js";
 import {gearCatalogSnapshot} from "./gearCatalogSnapshot.js";
+import {catalogSearch} from "./catalogSearch.js";
 import {
   onTripExchangeBagWritten,
   onTripExchangeGearWritten,
@@ -194,6 +195,7 @@ export {
   gearPages,
   bagSharePages,
   gearCatalogSnapshot,
+  catalogSearch,
   onTripExchangeBagWritten,
   onTripExchangeGearWritten,
   onTripExchangeConsentWritten,

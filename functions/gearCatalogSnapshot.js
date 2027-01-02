@@ -4,6 +4,8 @@ import {gzip} from "node:zlib";
 import admin from "firebase-admin";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import {logger} from "firebase-functions";
+import {createSearchFileWriter} from "./catalogSearchData.js";
+import {compareText} from "./compareText.js";
 import {readString} from "./groupInviteHtml.js";
 import {CATALOG_VERSION, getCatalogFile} from "./gearCatalog.js";
 import {
@@ -31,6 +33,8 @@ const SCAN_PAGE_SIZE = 4000;
 const SCAN_FIELDS = ["name", "nameKorean", "nameJapanese", "company",
   "companyKorean", "category", "weight", "color", "colorKorean", "size",
   "sizeKorean", "groupId", "isCustom"];
+// 검색 파일에만 담는 필드(앱 레포 specs/CatalogSearch.md SQ-1). 웹 요약에는 넘기지 않는다.
+const SEARCH_ONLY_FIELDS = ["specs", "createDate"];
 
 // 이름이 같은 제품을 하나로 볼 무게 차이(GP-9). 겹치지 않아도 10%까지는 같은 제품으로 본다.
 const DUPLICATE_WEIGHT_RATIO = 1.1;
@@ -40,8 +44,6 @@ if (admin.apps.length === 0) {
 }
 
 const gzipAsync = promisify(gzip);
-
-const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 // --- 중복 묶기(GP-9) ---
 
@@ -236,15 +238,25 @@ export const createSnapshotBuilder = () => {
   return {add, build};
 };
 
+const toSummaryDocument = ({id, data}) => ({
+  id,
+  data: Object.fromEntries(Object.entries(data)
+      .filter(([field]) => !SEARCH_ONLY_FIELDS.includes(field))),
+});
+
 // readPage(cursor) → {documents: [{id, data}], nextCursor}. nextCursor 가 null 이면 끝.
-export const scanCatalog = async (readPage, generatedAt) => {
+// onDocument 는 같은 스캔으로 검색 파일을 만드는 쪽이 받는다.
+export const scanCatalog = async (readPage, generatedAt, onDocument = () => {}) => {
   const builder = createSnapshotBuilder();
   let cursor = null;
 
   do {
     const {documents, nextCursor} = await readPage(cursor);
 
-    documents.forEach(builder.add);
+    documents.forEach((document) => {
+      builder.add(toSummaryDocument(document));
+      onDocument(document);
+    });
     cursor = nextCursor;
   } while (cursor !== null);
 
@@ -254,7 +266,7 @@ export const scanCatalog = async (readPage, generatedAt) => {
 const readCatalogPage = async (cursor) => {
   const query = admin.firestore().collection(GEAR_COLLECTION)
       .orderBy(admin.firestore.FieldPath.documentId())
-      .select(...SCAN_FIELDS)
+      .select(...SCAN_FIELDS, ...SEARCH_ONLY_FIELDS)
       .limit(SCAN_PAGE_SIZE);
   const snapshot = await (cursor ? query.startAfter(cursor) : query).get();
 
@@ -267,10 +279,8 @@ const readCatalogPage = async (cursor) => {
   };
 };
 
-// 스캔 → 저장. 제품이 하나도 없으면 던져 이전 요약을 지킨다.
-export const writeCatalogSnapshot = async ({readPage, file, now = () => new Date()}) => {
-  const summary = await scanCatalog(readPage, now().toISOString());
-
+// 제품이 하나도 없으면 던져 이전 요약을 지킨다.
+const saveSummary = async (summary, file) => {
   if (summary.products.length === 0) {
     throw new Error("gear catalog scan returned no products");
   }
@@ -294,6 +304,54 @@ export const writeCatalogSnapshot = async ({readPage, file, now = () => new Date
   };
 };
 
+// 스캔 한 번 → 웹 요약과 검색 파일 저장. 한쪽이 실패해도 다른 쪽은 저장하고, 끝에 던져 다시 돌게 한다.
+// searchWriter({add, save})가 없으면 웹 요약만 만든다. add 가 던지면 검색 파일만 포기한다.
+export const writeCatalogSnapshot = async ({
+  readPage, file, searchWriter = null, now = () => new Date(),
+}) => {
+  const generatedAt = now().toISOString();
+  let addError = null;
+
+  const addToSearch = (document) => {
+    if (!searchWriter || addError) {
+      return;
+    }
+
+    try {
+      searchWriter.add(document);
+    } catch (error) {
+      addError = error;
+    }
+  };
+
+  const saveSearch = async () => {
+    if (addError) {
+      throw addError;
+    }
+
+    return searchWriter.save(generatedAt);
+  };
+
+  const summary = await scanCatalog(readPage, generatedAt, addToSearch);
+  const results = await Promise.allSettled([
+    saveSummary(summary, file),
+    ...(searchWriter ? [saveSearch()] : []),
+  ]);
+  const errors = results.filter(({status}) => status === "rejected")
+      .map(({reason}) => reason);
+
+  if (errors.length > 0) {
+    throw new AggregateError(errors, errors.map(({message}) => message).join("; "));
+  }
+
+  const [summaryResult, searchResult] = results;
+
+  return {
+    ...summaryResult.value,
+    ...(searchResult ? {search: searchResult.value} : {}),
+  };
+};
+
 export const gearCatalogSnapshot = onSchedule({
   schedule: SCHEDULE,
   timeZone: TIME_ZONE,
@@ -306,6 +364,7 @@ export const gearCatalogSnapshot = onSchedule({
   const result = await writeCatalogSnapshot({
     readPage: readCatalogPage,
     file: getCatalogFile(),
+    searchWriter: createSearchFileWriter(),
   });
 
   logger.info("gear catalog snapshot written", result);
